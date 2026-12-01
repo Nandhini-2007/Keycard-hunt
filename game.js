@@ -5,7 +5,7 @@ const W = canvas.width;
 const H = canvas.height;
 const HUD_H = 40;
 const HINT_H = 30;
-const PLAY_BOTTOM = H - HINT_H; // play area ends above the hint bar
+const PLAY_BOTTOM = H - HINT_H;
 
 // Scoring and rules
 const CARD_POINTS = 100;
@@ -17,31 +17,61 @@ const MAX_VIOLATIONS = 3;
 const LEVELS = [
   {
     name: "Level 1: Training",
+    tutorial: true,
     time: 75,
     start: { x: 40, y: 250 },
     walls: [
-      // first divider (gap between y=200 and y=300)
       { x: 260, y: 40,  w: 20, h: 160 },
       { x: 260, y: 300, w: 20, h: 170 },
-      // second divider (gap between y=160 and y=260)
       { x: 520, y: 40,  w: 20, h: 120 },
       { x: 520, y: 260, w: 20, h: 210 }
     ],
     zones: [
-      { x: 290, y: 60,  w: 220, h: 120 },  // top of middle room
-      { x: 550, y: 300, w: 220, h: 140 }   // bottom of right room
+      { x: 290, y: 60,  w: 220, h: 120 },
+      { x: 550, y: 300, w: 220, h: 140 }
     ],
     cards: [
-      { x: 130, y: 250 },  // start room
-      { x: 390, y: 330 },  // middle room, safe below the zone
-      { x: 700, y: 200 }   // right room, safe above the zone
+      { x: 130, y: 250 },
+      { x: 390, y: 330 },
+      { x: 700, y: 200 }
+    ]
+  },
+  {
+    name: "Level 2: Infiltration",
+    tutorial: false,
+    time: 60,
+    start: { x: 40, y: 400 },
+    walls: [
+      // divider 1 (gap y 300-380)
+      { x: 200, y: 40,  w: 20, h: 260 },
+      { x: 200, y: 380, w: 20, h: 90 },
+      // divider 2 (gap y 140-220)
+      { x: 400, y: 40,  w: 20, h: 100 },
+      { x: 400, y: 220, w: 20, h: 250 },
+      // divider 3 (gap y 300-380)
+      { x: 600, y: 40,  w: 20, h: 260 },
+      { x: 600, y: 380, w: 20, h: 90 }
+    ],
+    zones: [
+      { x: 230, y: 50,  w: 160, h: 80 },
+      { x: 230, y: 410, w: 160, h: 60 },
+      { x: 430, y: 50,  w: 100, h: 70 },
+      { x: 430, y: 400, w: 160, h: 70 },
+      { x: 660, y: 170, w: 90,  h: 70 }
+    ],
+    cards: [
+      { x: 90,  y: 120 },
+      { x: 300, y: 260 },
+      { x: 480, y: 260 },
+      { x: 720, y: 90 }
     ]
   }
 ];
 
 let currentLevel = 0;
+let levelStartScore = 0; // score when the current level began
 
-// Game state: "playing", "won", "lost"
+// Game state: "playing", "levelclear", "won", "lost"
 let state = "playing";
 let endReason = "";
 
@@ -57,7 +87,7 @@ let inZone = false;
 // Player
 const player = { x: 0, y: 0, w: 24, h: 24, speed: 180 };
 
-// These are filled in by loadLevel()
+// Filled in by loadLevel()
 let walls = [];
 let zones = [];
 let cards = [];
@@ -89,6 +119,31 @@ function loadLevel(index) {
   popups.length = 0;
 }
 
+// Restart: current level (or the whole game after a final win)
+function resetGame() {
+  if (state === "won") {
+    currentLevel = 0;
+    levelStartScore = 0;
+  }
+  state = "playing";
+  endReason = "";
+  score = levelStartScore;
+  violations = 0;
+  inZone = false;
+  loadLevel(currentLevel);
+}
+
+// Advance after a level is cleared
+function nextLevel() {
+  if (state !== "levelclear") return;
+  levelStartScore = score;
+  state = "playing";
+  endReason = "";
+  violations = 0;
+  inZone = false;
+  loadLevel(currentLevel + 1);
+}
+
 // Keyboard input
 const keys = {};
 window.addEventListener("keydown", (e) => {
@@ -98,9 +153,15 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
   }
   if (k === "r") resetGame();
+  if ((k === "enter" || k === " ") && state === "levelclear") nextLevel();
 });
 window.addEventListener("keyup", (e) => {
   keys[e.key.toLowerCase()] = false;
+});
+
+// Click the canvas to continue after a level clear
+canvas.addEventListener("click", () => {
+  if (state === "levelclear") nextLevel();
 });
 
 // Restart button
@@ -112,15 +173,6 @@ restartBtn.addEventListener("click", () => {
 
 let lastTime = 0;
 let animTime = 0;
-
-function resetGame() {
-  state = "playing";
-  endReason = "";
-  score = 0;
-  violations = 0;
-  inZone = false;
-  loadLevel(currentLevel);
-}
 
 function rectsOverlap(a, b) {
   return (
@@ -207,11 +259,16 @@ function update(dt) {
     }
   }
 
-  // Win check first
+  // Win check first: next level, or final win
   if (cardsCollected === cardsTotal) {
     const bonus = Math.floor(timeLeft) * TIME_BONUS;
     score += bonus;
-    endGame("won", "All keycards collected! Time bonus: +" + bonus);
+    const msg = "All keycards collected! Time bonus: +" + bonus;
+    if (currentLevel < LEVELS.length - 1) {
+      endGame("levelclear", msg);
+    } else {
+      endGame("won", msg);
+    }
     return;
   }
 
@@ -226,10 +283,13 @@ function update(dt) {
   }
 }
 
-// Tutorial hint text based on what the player is doing
+// Hint text: full tutorial on Level 1, a short tip afterwards
 function getHint() {
   if (state !== "playing") return "";
   if (inZone) return "You are in a RESTRICTED zone! Get out now!";
+  if (!LEVELS[currentLevel].tutorial) {
+    return "Gaps are tighter and the clock is shorter. Plan your route.";
+  }
   if (cardsCollected === 0) return "Move with WASD or arrow keys. Collect the blue keycards.";
   if (cardsCollected === 1) return "Red zones cost points. " + MAX_VIOLATIONS + " violations = mission failed. Walk around them.";
   return "Last card! Reach it without touching any red zone.";
@@ -256,7 +316,6 @@ function drawHUD() {
   ctx.fillStyle = "#4fc3f7";
   ctx.fillText("Keycards: " + cardsCollected + "/" + cardsTotal, W - 15, HUD_H / 2);
 
-  // violations (left) and level name (right), just under the HUD bar
   ctx.font = "bold 14px sans-serif";
   ctx.textAlign = "left";
   ctx.fillStyle = violations > 0 ? "#ff5252" : "#aaaaaa";
@@ -352,9 +411,24 @@ function drawPopups() {
   ctx.globalAlpha = 1;
 }
 
+// Overlay for level clear, final win, and lose
 function drawEndScreen() {
   if (state === "playing") return;
-  const won = state === "won";
+
+  let title, color, footer;
+  if (state === "levelclear") {
+    title = "LEVEL CLEAR";
+    color = "#66ff99";
+    footer = "Press Enter, Space, or click to start " + LEVELS[currentLevel + 1].name;
+  } else if (state === "won") {
+    title = "MISSION COMPLETE";
+    color = "#66ff99";
+    footer = "Press R or click Restart to play again from Level 1";
+  } else {
+    title = "MISSION FAILED";
+    color = "#ff5252";
+    footer = "Press R or click Restart to retry this level";
+  }
 
   ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
   ctx.fillRect(0, 0, W, H);
@@ -363,8 +437,8 @@ function drawEndScreen() {
   ctx.textBaseline = "middle";
 
   ctx.font = "bold 56px sans-serif";
-  ctx.fillStyle = won ? "#66ff99" : "#ff5252";
-  ctx.fillText(won ? "MISSION COMPLETE" : "MISSION FAILED", W / 2, H / 2 - 60);
+  ctx.fillStyle = color;
+  ctx.fillText(title, W / 2, H / 2 - 60);
 
   ctx.font = "20px sans-serif";
   ctx.fillStyle = "#ffffff";
@@ -372,11 +446,11 @@ function drawEndScreen() {
 
   ctx.font = "bold 28px sans-serif";
   ctx.fillStyle = "#ffd54a";
-  ctx.fillText("Final Score: " + score, W / 2, H / 2 + 50);
+  ctx.fillText((state === "won" ? "Final Score: " : "Score: ") + score, W / 2, H / 2 + 50);
 
   ctx.font = "16px sans-serif";
   ctx.fillStyle = "#aaaaaa";
-  ctx.fillText("Press R or click Restart to play again", W / 2, H / 2 + 100);
+  ctx.fillText(footer, W / 2, H / 2 + 100);
 }
 
 function draw() {
@@ -404,6 +478,5 @@ function loop(timestamp) {
   requestAnimationFrame(loop);
 }
 
-// Start the game with Level 1
 resetGame();
 requestAnimationFrame(loop);
