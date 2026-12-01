@@ -8,8 +8,9 @@ const HUD_H = 40;
 // Scoring and rules
 const CARD_POINTS = 100;
 const VIOLATION_PENALTY = 50;
-const TIME_BONUS = 10;       // points per second left on win
-const MAX_VIOLATIONS = 3;    // reach this many and you lose
+const TIME_BONUS = 10;
+const MAX_VIOLATIONS = 3;
+const START_TIME = 60;
 
 // Game state: "playing", "won", "lost"
 let state = "playing";
@@ -17,7 +18,7 @@ let endReason = "";
 
 // HUD values
 let score = 0;
-let timeLeft = 60;
+let timeLeft = START_TIME;
 let cardsCollected = 0;
 
 // Violation tracking
@@ -25,9 +26,10 @@ let violations = 0;
 let inZone = false;
 
 // Player
+const PLAYER_START = { x: 60, y: 250 };
 const player = {
-  x: 60,
-  y: 250,
+  x: PLAYER_START.x,
+  y: PLAYER_START.y,
   w: 24,
   h: 24,
   speed: 180
@@ -68,17 +70,47 @@ function addPopup(text, x, y, color) {
 // Keyboard input
 const keys = {};
 window.addEventListener("keydown", (e) => {
-  keys[e.key.toLowerCase()] = true;
-  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
   }
+  // R restarts at any time
+  if (k === "r") resetGame();
 });
 window.addEventListener("keyup", (e) => {
   keys[e.key.toLowerCase()] = false;
 });
 
+// Restart button
+const restartBtn = document.getElementById("restartBtn");
+restartBtn.addEventListener("click", () => {
+  resetGame();
+  restartBtn.blur(); // keep keyboard focus on the game, not the button
+});
+
 let lastTime = 0;
 let animTime = 0;
+
+// Puts everything back to the starting values
+function resetGame() {
+  state = "playing";
+  endReason = "";
+
+  score = 0;
+  timeLeft = START_TIME;
+  cardsCollected = 0;
+
+  violations = 0;
+  inZone = false;
+
+  player.x = PLAYER_START.x;
+  player.y = PLAYER_START.y;
+
+  for (const c of cards) c.collected = false;
+
+  popups.length = 0;
+}
 
 function rectsOverlap(a, b) {
   return (
@@ -103,17 +135,15 @@ function getZoneAt(rect) {
   return null;
 }
 
-// Ends the game with a result and a reason message
 function endGame(result, reason) {
   state = result;
   endReason = reason;
-  inZone = false; // stop the red flash and warning text
+  inZone = false;
 }
 
 function update(dt) {
   animTime += dt;
 
-  // popups keep animating even after the game ends
   for (const p of popups) {
     p.y -= 40 * dt;
     p.life -= dt;
@@ -124,7 +154,6 @@ function update(dt) {
 
   if (state !== "playing") return;
 
-  // Countdown timer
   timeLeft = Math.max(0, timeLeft - dt);
 
   let dx = 0;
@@ -168,7 +197,7 @@ function update(dt) {
     }
   }
 
-  // Win check comes first, so grabbing the last card always counts
+  // Win check first
   if (cardsCollected === cardsTotal) {
     const bonus = Math.floor(timeLeft) * TIME_BONUS;
     score += bonus;
@@ -283,12 +312,10 @@ function drawPopups() {
   ctx.globalAlpha = 1;
 }
 
-// Win/lose overlay
 function drawEndScreen() {
   if (state === "playing") return;
   const won = state === "won";
 
-  // dim the whole scene
   ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
   ctx.fillRect(0, 0, W, H);
 
@@ -309,7 +336,7 @@ function drawEndScreen() {
 
   ctx.font = "16px sans-serif";
   ctx.fillStyle = "#aaaaaa";
-  ctx.fillText("Refresh the page to play again (restart button comes next phase)", W / 2, H / 2 + 100);
+  ctx.fillText("Press R or click Restart to play again", W / 2, H / 2 + 100);
 }
 
 function draw() {
