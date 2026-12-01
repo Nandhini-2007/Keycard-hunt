@@ -17,8 +17,16 @@ const player = {
   y: 250,
   w: 24,
   h: 24,
-  speed: 180 
+  speed: 180
 };
+
+const walls = [
+  { x: 200, y: 40, w: 20, h: 200 },
+  { x: 200, y: 320, w: 20, h: 180 },
+  { x: 400, y: 120, w: 20, h: 260 },
+  { x: 600, y: 40, w: 20, h: 180 },
+  { x: 600, y: 300, w: 20, h: 200 }
+];
 
 const keys = {};
 window.addEventListener("keydown", (e) => {
@@ -33,6 +41,22 @@ window.addEventListener("keyup", (e) => {
 
 let lastTime = 0;
 
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+function hitsWall(rect) {
+  for (const wall of walls) {
+    if (rectsOverlap(rect, wall)) return true;
+  }
+  return false;
+}
+
 function update(dt) {
   if (state !== "playing") return;
 
@@ -42,33 +66,52 @@ function update(dt) {
   if (keys["arrowright"] || keys["d"]) dx += 1;
   if (keys["arrowup"] || keys["w"]) dy -= 1;
   if (keys["arrowdown"] || keys["s"]) dy += 1;
+
   if (dx !== 0 && dy !== 0) {
     dx *= Math.SQRT1_2;
     dy *= Math.SQRT1_2;
   }
 
+  const oldX = player.x;
   player.x += dx * player.speed * dt;
-  player.y += dy * player.speed * dt;
   player.x = Math.max(0, Math.min(W - player.w, player.x));
+  if (hitsWall(player)) player.x = oldX;
+
+  const oldY = player.y;
+  player.y += dy * player.speed * dt;
   player.y = Math.max(HUD_H, Math.min(H - player.h, player.y));
+  if (hitsWall(player)) player.y = oldY;
 }
+
 function drawHUD() {
   ctx.fillStyle = "#0b0b12";
   ctx.fillRect(0, 0, W, HUD_H);
   ctx.fillStyle = "#444";
   ctx.fillRect(0, HUD_H - 2, W, 2);
+
   ctx.font = "bold 18px sans-serif";
   ctx.textBaseline = "middle";
+
   ctx.textAlign = "left";
   ctx.fillStyle = "#ffd54a";
   ctx.fillText("Score: " + score, 15, HUD_H / 2);
+
   ctx.textAlign = "center";
   ctx.fillStyle = timeLeft <= 10 ? "#ff5252" : "#ffffff";
   ctx.fillText("Time: " + Math.ceil(timeLeft), W / 2, HUD_H / 2);
+
   ctx.textAlign = "right";
   ctx.fillStyle = "#4fc3f7";
   ctx.fillText("Keycards: " + cardsCollected + "/" + cardsTotal, W - 15, HUD_H / 2);
 }
+
+function drawWalls() {
+  ctx.fillStyle = "#5c6370";
+  for (const wall of walls) {
+    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+  }
+}
+
 function drawPlayer() {
   ctx.fillStyle = "#66ff99";
   ctx.fillRect(player.x, player.y, player.w, player.h);
@@ -76,11 +119,12 @@ function drawPlayer() {
 function draw() {
   ctx.fillStyle = "#1e1e2a";
   ctx.fillRect(0, 0, W, H);
+  drawWalls();
   drawPlayer();
   drawHUD();
 }
 function loop(timestamp) {
-  const dt = Math.min((timestamp - lastTime) / 1000, 0.05); // cap dt to avoid jumps
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
   lastTime = timestamp;
   update(dt);
   draw();
