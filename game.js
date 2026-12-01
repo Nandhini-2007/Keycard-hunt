@@ -4,13 +4,42 @@ const ctx = canvas.getContext("2d");
 const W = canvas.width;
 const H = canvas.height;
 const HUD_H = 40;
+const HINT_H = 30;
+const PLAY_BOTTOM = H - HINT_H; // play area ends above the hint bar
 
 // Scoring and rules
 const CARD_POINTS = 100;
 const VIOLATION_PENALTY = 50;
 const TIME_BONUS = 10;
 const MAX_VIOLATIONS = 3;
-const START_TIME = 60;
+
+// ---------- LEVEL DATA ----------
+const LEVELS = [
+  {
+    name: "Level 1: Training",
+    time: 75,
+    start: { x: 40, y: 250 },
+    walls: [
+      // first divider (gap between y=200 and y=300)
+      { x: 260, y: 40,  w: 20, h: 160 },
+      { x: 260, y: 300, w: 20, h: 170 },
+      // second divider (gap between y=160 and y=260)
+      { x: 520, y: 40,  w: 20, h: 120 },
+      { x: 520, y: 260, w: 20, h: 210 }
+    ],
+    zones: [
+      { x: 290, y: 60,  w: 220, h: 120 },  // top of middle room
+      { x: 550, y: 300, w: 220, h: 140 }   // bottom of right room
+    ],
+    cards: [
+      { x: 130, y: 250 },  // start room
+      { x: 390, y: 330 },  // middle room, safe below the zone
+      { x: 700, y: 200 }   // right room, safe above the zone
+    ]
+  }
+];
+
+let currentLevel = 0;
 
 // Game state: "playing", "won", "lost"
 let state = "playing";
@@ -18,7 +47,7 @@ let endReason = "";
 
 // HUD values
 let score = 0;
-let timeLeft = START_TIME;
+let timeLeft = LEVELS[0].time;
 let cardsCollected = 0;
 
 // Violation tracking
@@ -26,45 +55,38 @@ let violations = 0;
 let inZone = false;
 
 // Player
-const PLAYER_START = { x: 60, y: 250 };
-const player = {
-  x: PLAYER_START.x,
-  y: PLAYER_START.y,
-  w: 24,
-  h: 24,
-  speed: 180
-};
+const player = { x: 0, y: 0, w: 24, h: 24, speed: 180 };
 
-// Walls (temporary layout, real levels come in Phase 12)
-const walls = [
-  { x: 200, y: 40, w: 20, h: 200 },
-  { x: 200, y: 320, w: 20, h: 180 },
-  { x: 400, y: 120, w: 20, h: 260 },
-  { x: 600, y: 40, w: 20, h: 180 },
-  { x: 600, y: 300, w: 20, h: 200 }
-];
-
-// Restricted zones (temporary layout)
-const zones = [
-  { x: 230, y: 60, w: 150, h: 100 },
-  { x: 230, y: 360, w: 150, h: 120 },
-  { x: 440, y: 200, w: 140, h: 120 },
-  { x: 640, y: 80, w: 130, h: 110 }
-];
-
-// Keycards (temporary layout)
-const cards = [
-  { x: 300, y: 250, w: 18, h: 14, collected: false },
-  { x: 500, y: 430, w: 18, h: 14, collected: false },
-  { x: 700, y: 130, w: 18, h: 14, collected: false }
-];
-const cardsTotal = cards.length;
+// These are filled in by loadLevel()
+let walls = [];
+let zones = [];
+let cards = [];
+let cardsTotal = 0;
 
 // Floating text popups
 const popups = [];
 
 function addPopup(text, x, y, color) {
   popups.push({ text, x, y, color, life: 1.0 });
+}
+
+// Copies a level's data into the live game variables
+function loadLevel(index) {
+  const lvl = LEVELS[index];
+  currentLevel = index;
+
+  walls = lvl.walls.map((w) => ({ ...w }));
+  zones = lvl.zones.map((z) => ({ ...z }));
+  cards = lvl.cards.map((c) => ({ x: c.x, y: c.y, w: 18, h: 14, collected: false }));
+  cardsTotal = cards.length;
+
+  timeLeft = lvl.time;
+  cardsCollected = 0;
+
+  player.x = lvl.start.x;
+  player.y = lvl.start.y;
+
+  popups.length = 0;
 }
 
 // Keyboard input
@@ -75,7 +97,6 @@ window.addEventListener("keydown", (e) => {
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
   }
-  // R restarts at any time
   if (k === "r") resetGame();
 });
 window.addEventListener("keyup", (e) => {
@@ -86,30 +107,19 @@ window.addEventListener("keyup", (e) => {
 const restartBtn = document.getElementById("restartBtn");
 restartBtn.addEventListener("click", () => {
   resetGame();
-  restartBtn.blur(); // keep keyboard focus on the game, not the button
+  restartBtn.blur();
 });
 
 let lastTime = 0;
 let animTime = 0;
 
-// Puts everything back to the starting values
 function resetGame() {
   state = "playing";
   endReason = "";
-
   score = 0;
-  timeLeft = START_TIME;
-  cardsCollected = 0;
-
   violations = 0;
   inZone = false;
-
-  player.x = PLAYER_START.x;
-  player.y = PLAYER_START.y;
-
-  for (const c of cards) c.collected = false;
-
-  popups.length = 0;
+  loadLevel(currentLevel);
 }
 
 function rectsOverlap(a, b) {
@@ -175,7 +185,7 @@ function update(dt) {
 
   const oldY = player.y;
   player.y += dy * player.speed * dt;
-  player.y = Math.max(HUD_H, Math.min(H - player.h, player.y));
+  player.y = Math.max(HUD_H, Math.min(PLAY_BOTTOM - player.h, player.y));
   if (hitsWall(player)) player.y = oldY;
 
   // Zone-entry detection (one penalty per entry)
@@ -216,6 +226,15 @@ function update(dt) {
   }
 }
 
+// Tutorial hint text based on what the player is doing
+function getHint() {
+  if (state !== "playing") return "";
+  if (inZone) return "You are in a RESTRICTED zone! Get out now!";
+  if (cardsCollected === 0) return "Move with WASD or arrow keys. Collect the blue keycards.";
+  if (cardsCollected === 1) return "Red zones cost points. " + MAX_VIOLATIONS + " violations = mission failed. Walk around them.";
+  return "Last card! Reach it without touching any red zone.";
+}
+
 function drawHUD() {
   ctx.fillStyle = "#0b0b12";
   ctx.fillRect(0, 0, W, HUD_H);
@@ -237,10 +256,31 @@ function drawHUD() {
   ctx.fillStyle = "#4fc3f7";
   ctx.fillText("Keycards: " + cardsCollected + "/" + cardsTotal, W - 15, HUD_H / 2);
 
+  // violations (left) and level name (right), just under the HUD bar
   ctx.font = "bold 14px sans-serif";
   ctx.textAlign = "left";
   ctx.fillStyle = violations > 0 ? "#ff5252" : "#aaaaaa";
   ctx.fillText("Violations: " + violations + "/" + MAX_VIOLATIONS, 15, HUD_H + 16);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#aaaaaa";
+  ctx.fillText(LEVELS[currentLevel].name, W - 15, HUD_H + 16);
+}
+
+function drawHintBar() {
+  const text = getHint();
+  if (!text) return;
+
+  ctx.fillStyle = "#0b0b12";
+  ctx.fillRect(0, PLAY_BOTTOM, W, HINT_H);
+  ctx.fillStyle = "#444";
+  ctx.fillRect(0, PLAY_BOTTOM, W, 2);
+
+  ctx.font = "bold 15px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = inZone ? "#ff5252" : "#cfe8ff";
+  ctx.fillText(text, W / 2, PLAY_BOTTOM + HINT_H / 2 + 1);
 }
 
 function drawZones() {
@@ -258,7 +298,7 @@ function drawZones() {
     ctx.font = "bold 12px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("RESTRICTED", z.x + z.w / 2, z.y + z.h / 2 + 24);
+    ctx.fillText("RESTRICTED", z.x + z.w / 2, z.y + z.h / 2);
   }
 }
 
@@ -349,6 +389,7 @@ function draw() {
   drawPlayer();
   drawPopups();
   drawWarning();
+  drawHintBar();
   drawHUD();
   drawEndScreen();
 }
@@ -363,4 +404,6 @@ function loop(timestamp) {
   requestAnimationFrame(loop);
 }
 
+// Start the game with Level 1
+resetGame();
 requestAnimationFrame(loop);
