@@ -8,11 +8,13 @@ const HINT_H = 30;
 const PLAY_BOTTOM = H - HINT_H;
 const FONT = "'Segoe UI', Arial, sans-serif";
 
-// Scoring and rules
+// ---------- BALANCE SETTINGS (tweak these!) ----------
 const CARD_POINTS = 100;
 const VIOLATION_PENALTY = 50;
-const TIME_BONUS = 10;
-const MAX_VIOLATIONS = 3;
+const TIME_BONUS = 5;        // points per second left on clear
+const STEALTH_BONUS = 150;   // bonus for a level with zero violations
+const ZONE_FORGIVE = 4;      // pixels of forgiveness when grazing a zone
+const LOW_ENERGY = 0.2;      // below this fraction: beep + warning hint
 
 // Energy rules (only used on levels with an energy cap)
 const ENERGY_PER_PIXEL = 1;
@@ -23,21 +25,19 @@ let audioCtx = null;
 let master = null;
 let muted = false;
 
-// Browsers only allow audio after a user action, so this is called on input
 function ensureAudio() {
   if (audioCtx) {
     if (audioCtx.state === "suspended") audioCtx.resume();
     return;
   }
   const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return; // no audio support: game still works silently
+  if (!AC) return;
   audioCtx = new AC();
   master = audioCtx.createGain();
   master.gain.value = 0.3;
   master.connect(audioCtx.destination);
 }
 
-// One short synthesized note. slideTo glides the pitch, delay schedules it later.
 function tone(freq, dur, type, vol, slideTo, delay) {
   if (!audioCtx || muted) return;
   const t = audioCtx.currentTime + (delay || 0);
@@ -86,7 +86,6 @@ const sfx = {
   }
 };
 
-// Mute toggle (button + M key)
 const muteBtn = document.getElementById("muteBtn");
 function toggleMute() {
   muted = !muted;
@@ -103,8 +102,9 @@ const LEVELS = [
   {
     name: "Level 1: Training",
     tutorial: true,
-    time: 75,
+    time: 40,
     energy: 0,
+    maxViolations: 5,
     start: { x: 40, y: 250 },
     walls: [
       { x: 260, y: 40,  w: 20, h: 160 },
@@ -126,8 +126,9 @@ const LEVELS = [
   {
     name: "Level 2: Infiltration",
     tutorial: false,
-    time: 60,
-    energy: 2200,
+    time: 35,
+    energy: 1900,
+    maxViolations: 3,
     start: { x: 40, y: 400 },
     walls: [
       { x: 200, y: 40,  w: 20, h: 260 },
@@ -171,15 +172,16 @@ let endTimer = 0;
 let score = 0;
 let timeLeft = LEVELS[0].time;
 let cardsCollected = 0;
-let lastSecond = 0;          // for the countdown tick sound
-let lowEnergyWarned = false; // so the low-energy beep plays only once
+let lastSecond = 0;
+let lowEnergyWarned = false;
 
 // Energy (maxEnergy = 0 means no cap)
 let energy = 0;
 let maxEnergy = 0;
 
-// Violation tracking
+// Violation tracking (maxViolations is set per level)
 let violations = 0;
+let maxViolations = 3;
 let inZone = false;
 
 // Player
@@ -255,7 +257,6 @@ bgCanvas.height = H;
   b.fillRect(0, 0, W, H);
 })();
 
-// Rounded rectangle path helper
 function rr(x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -284,6 +285,7 @@ function loadLevel(index) {
   timeLeft = lvl.time;
   lastSecond = Math.ceil(timeLeft);
   cardsCollected = 0;
+  maxViolations = lvl.maxViolations;
 
   maxEnergy = lvl.energy || 0;
   energy = maxEnergy;
@@ -327,18 +329,24 @@ function nextLevel() {
 // Keyboard input
 const keys = {};
 window.addEventListener("keydown", (e) => {
-  ensureAudio(); // first key press unlocks sound
+  ensureAudio();
   const k = e.key.toLowerCase();
+  const mod = e.ctrlKey || e.metaKey || e.altKey; // ignore Ctrl+R, etc.
   keys[k] = true;
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
   }
-  if (k === "m" && !e.repeat) toggleMute();
-  if (k === "r" && !e.repeat) { resetGame(); sfx.restart(); }
+  if (k === "m" && !e.repeat && !mod) toggleMute();
+  if (k === "r" && !e.repeat && !mod) { resetGame(); sfx.restart(); }
   if ((k === "enter" || k === " ") && state === "levelclear") nextLevel();
 });
 window.addEventListener("keyup", (e) => {
   keys[e.key.toLowerCase()] = false;
+});
+
+// Fix: releasing a key while the window is unfocused used to leave it "stuck"
+window.addEventListener("blur", () => {
+  for (const k in keys) keys[k] = false;
 });
 
 canvas.addEventListener("click", () => {
@@ -373,14 +381,16 @@ function hitsWall(rect) {
   return false;
 }
 
+// Uses a slightly smaller hitbox so grazing a zone corner is forgiven
 function getZoneAt(rect) {
+  const f = ZONE_FORGIVE;
+  const box = { x: rect.x + f, y: rect.y + f, w: rect.w - 2 * f, h: rect.h - 2 * f };
   for (const z of zones) {
-    if (z.on && rectsOverlap(rect, z)) return z;
+    if (z.on && rectsOverlap(box, z)) return z;
   }
   return null;
 }
 
-// Toggles the zones linked to a switch, once per step-on
 function updateSwitches() {
   for (const s of switches) {
     const touching = rectsOverlap(player, s);
@@ -488,7 +498,7 @@ function update(dt) {
   updateSwitches();
 
   // low-energy warning beep (once per level attempt)
-  if (hasEnergyCap() && !lowEnergyWarned && energy / maxEnergy < 0.2) {
+  if (hasEnergyCap() && !lowEnergyWarned && energy / maxEnergy < LOW_ENERGY) {
     lowEnergyWarned = true;
     sfx.lowEnergy();
   }
@@ -520,9 +530,11 @@ function update(dt) {
 
   // Win check first
   if (cardsCollected === cardsTotal) {
-    const bonus = Math.floor(timeLeft) * TIME_BONUS;
-    score += bonus;
-    const msg = "All keycards collected! Time bonus: +" + bonus;
+    const timeBonus = Math.floor(timeLeft) * TIME_BONUS;
+    const stealth = violations === 0 ? STEALTH_BONUS : 0;
+    score += timeBonus + stealth;
+    let msg = "Time bonus: +" + timeBonus;
+    if (stealth > 0) msg += "   Stealth bonus: +" + stealth;
     if (currentLevel < LEVELS.length - 1) {
       endGame("levelclear", msg);
     } else {
@@ -532,7 +544,7 @@ function update(dt) {
   }
 
   // Lose checks
-  if (violations >= MAX_VIOLATIONS) {
+  if (violations >= maxViolations) {
     endGame("lost", "Security caught you: too many violations.");
     return;
   }
@@ -550,14 +562,14 @@ function getHint() {
   if (state !== "playing") return "";
   if (inZone) return "You are in a RESTRICTED zone! Get out now!";
   if (!LEVELS[currentLevel].tutorial) {
-    if (hasEnergyCap() && energy / maxEnergy < 0.25) {
+    if (hasEnergyCap() && energy / maxEnergy < LOW_ENERGY) {
       return "Energy low! Take the shortest path to the last cards.";
     }
     return "Every step and switch costs energy. Plan a route. No backtracking!";
   }
   if (cardsCollected === 0) return "Move with WASD or arrow keys. Collect the blue keycards.";
-  if (cardsCollected === 1) return "Red zones cost points. " + MAX_VIOLATIONS + " violations = mission failed. Walk around them.";
-  return "Last card! Reach it without touching any red zone.";
+  if (cardsCollected === 1) return "Red zones cost points. " + maxViolations + " violations = mission failed. Walk around them.";
+  return "Last card! Finish with no violations for a stealth bonus.";
 }
 
 // ---------- DRAW FUNCTIONS ----------
@@ -594,7 +606,7 @@ function drawHUD() {
   ctx.font = "bold 14px " + FONT;
   ctx.textAlign = "left";
   ctx.fillStyle = violations > 0 ? "#ff5252" : "#aaaaaa";
-  ctx.fillText("Violations: " + violations + "/" + MAX_VIOLATIONS, 15, HUD_H + 16);
+  ctx.fillText("Violations: " + violations + "/" + maxViolations, 15, HUD_H + 16);
 
   ctx.textAlign = "right";
   ctx.fillStyle = "#aaaaaa";
@@ -616,7 +628,7 @@ function drawEnergyBar() {
 
   let color = "#66ff99";
   if (pct < 0.4) color = "#ffd54a";
-  if (pct < 0.2) color = (Math.floor(animTime * 6) % 2 === 0) ? "#ff5252" : "#ff9a9a";
+  if (pct < LOW_ENERGY) color = (Math.floor(animTime * 6) % 2 === 0) ? "#ff5252" : "#ff9a9a";
   if (pct > 0) {
     ctx.fillStyle = color;
     rr(x, y, Math.max(6, barW * pct), barH, 4);
