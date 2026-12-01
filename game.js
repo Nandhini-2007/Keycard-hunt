@@ -163,8 +163,8 @@ const LEVELS = [
 let currentLevel = 0;
 let levelStartScore = 0;
 
-// Game state: "playing", "levelclear", "won", "lost"
-let state = "playing";
+// Game state: "menu", "playing", "levelclear", "won", "lost"
+let state = "menu";
 let endReason = "";
 let endTimer = 0;
 
@@ -302,6 +302,7 @@ function loadLevel(index) {
   flashTime = 0;
 }
 
+// Restart the current level (or the whole game after a final win)
 function resetGame() {
   if (state === "won") {
     currentLevel = 0;
@@ -315,6 +316,7 @@ function resetGame() {
   loadLevel(currentLevel);
 }
 
+// Advance after a level is cleared
 function nextLevel() {
   if (state !== "levelclear") return;
   levelStartScore = score;
@@ -326,7 +328,28 @@ function nextLevel() {
   sfx.restart();
 }
 
-// Keyboard input
+// Jump straight to any level (score starts fresh)
+function goToLevel(i) {
+  if (i < 0 || i >= LEVELS.length) return;
+  state = "playing";
+  endReason = "";
+  score = 0;
+  levelStartScore = 0;
+  violations = 0;
+  inZone = false;
+  loadLevel(i);
+  sfx.restart();
+}
+
+// Leaves the start screen and begins Level 1
+function startGame() {
+  if (state !== "menu") return;
+  ensureAudio();
+  state = "playing";
+  sfx.restart();
+}
+
+// ---------- INPUT ----------
 const keys = {};
 window.addEventListener("keydown", (e) => {
   ensureAudio();
@@ -337,34 +360,76 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
   }
   if (k === "m" && !e.repeat && !mod) toggleMute();
-  if (k === "r" && !e.repeat && !mod) { resetGame(); sfx.restart(); }
+  if (k === "r" && !e.repeat && !mod && state !== "menu") { resetGame(); sfx.restart(); }
+  if (k === "1" && !e.repeat && !mod) goToLevel(0);
+  if (k === "2" && !e.repeat && !mod) goToLevel(1);
+  if ((k === "enter" || k === " ") && state === "menu") startGame();
   if ((k === "enter" || k === " ") && state === "levelclear") nextLevel();
 });
 window.addEventListener("keyup", (e) => {
   keys[e.key.toLowerCase()] = false;
 });
 
-// Fix: releasing a key while the window is unfocused used to leave it "stuck"
+// Releasing a key while the window is unfocused used to leave it "stuck"
 window.addEventListener("blur", () => {
   for (const k in keys) keys[k] = false;
 });
 
-canvas.addEventListener("click", () => {
+// Converts a mouse event to canvas coordinates
+function mousePos(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (W / r.width),
+    y: (e.clientY - r.top) * (H / r.height)
+  };
+}
+
+// Start button on the menu screen
+const START_BTN = { x: W / 2 - 110, y: H / 2 + 40, w: 220, h: 58 };
+let menuHover = false;
+
+function overStartBtn(e) {
+  const p = mousePos(e);
+  const b = START_BTN;
+  return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  menuHover = state === "menu" && overStartBtn(e);
+  canvas.style.cursor = menuHover ? "pointer" : "default";
+});
+
+canvas.addEventListener("click", (e) => {
   ensureAudio();
+  if (state === "menu") {
+    if (overStartBtn(e)) startGame();
+    return;
+  }
   if (state === "levelclear") nextLevel();
 });
 
 const restartBtn = document.getElementById("restartBtn");
 restartBtn.addEventListener("click", () => {
   ensureAudio();
-  resetGame();
-  sfx.restart();
+  if (state !== "menu") { resetGame(); sfx.restart(); }
   restartBtn.blur();
+});
+
+document.getElementById("lvl1Btn").addEventListener("click", (e) => {
+  ensureAudio();
+  goToLevel(0);
+  e.currentTarget.blur();
+});
+document.getElementById("lvl2Btn").addEventListener("click", (e) => {
+  ensureAudio();
+  goToLevel(1);
+  e.currentTarget.blur();
 });
 
 let lastTime = 0;
 let animTime = 0;
 
+// ---------- COLLISION HELPERS ----------
 function rectsOverlap(a, b) {
   return (
     a.x < b.x + b.w &&
@@ -391,6 +456,7 @@ function getZoneAt(rect) {
   return null;
 }
 
+// Toggles the zones linked to a switch, once per step-on
 function updateSwitches() {
   for (const s of switches) {
     const touching = rectsOverlap(player, s);
@@ -422,6 +488,7 @@ function endGame(result, reason) {
   if (result === "lost") sfx.lose(); else sfx.win();
 }
 
+// ---------- UPDATE ----------
 function update(dt) {
   animTime += dt;
 
@@ -446,6 +513,7 @@ function update(dt) {
   shakeTime = Math.max(0, shakeTime - dt);
   flashTime = Math.max(0, flashTime - dt);
 
+  // menu, level clear, win and lose screens: no gameplay
   if (state !== "playing") {
     endTimer += dt;
     return;
@@ -851,8 +919,9 @@ function drawPopups() {
   ctx.globalAlpha = 1;
 }
 
+// Overlay for level clear, final win, and lose (not shown on the menu)
 function drawEndScreen() {
-  if (state === "playing") return;
+  if (state === "playing" || state === "menu") return;
 
   let title, color, footer;
   if (state === "levelclear") {
@@ -899,6 +968,52 @@ function drawEndScreen() {
   ctx.globalAlpha = 1;
 }
 
+// Start screen
+function drawMenu() {
+  if (state !== "menu") return;
+
+  ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.font = "bold 64px " + FONT;
+  ctx.shadowColor = "#4fc3f7";
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = "#4fc3f7";
+  ctx.fillText("KEYCARD HUNT", W / 2, H / 2 - 100);
+  ctx.shadowBlur = 0;
+
+  ctx.font = "20px " + FONT;
+  ctx.fillStyle = "#cfe8ff";
+  ctx.fillText("Collect every keycard. Stay out of the red zones.", W / 2, H / 2 - 50);
+
+  // start button (pulses, brighter on hover)
+  const pulse = 1 + 0.03 * Math.sin(animTime * 4);
+  const b = START_BTN;
+  const bw = b.w * pulse;
+  const bh = b.h * pulse;
+  const bx = b.x + (b.w - bw) / 2;
+  const by = b.y + (b.h - bh) / 2;
+
+  ctx.shadowColor = "#66ff99";
+  ctx.shadowBlur = menuHover ? 26 : 14;
+  ctx.fillStyle = menuHover ? "#8affb4" : "#66ff99";
+  rr(bx, by, bw, bh, 10);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.font = "bold 28px " + FONT;
+  ctx.fillStyle = "#0b0b12";
+  ctx.fillText("START", W / 2, b.y + b.h / 2 + 1);
+
+  ctx.font = "15px " + FONT;
+  ctx.fillStyle = "#aaaaaa";
+  ctx.fillText("or press Enter / Space", W / 2, b.y + b.h + 26);
+  ctx.fillText("Move: WASD / Arrow keys     Mute: M     Restart: R", W / 2, b.y + b.h + 52);
+}
+
 function draw() {
   ctx.fillStyle = "#1a1a26";
   ctx.fillRect(0, 0, W, H);
@@ -928,6 +1043,7 @@ function draw() {
   drawHUD();
   drawEnergyBar();
   drawEndScreen();
+  drawMenu();
 }
 
 function loop(timestamp) {
@@ -940,6 +1056,6 @@ function loop(timestamp) {
   requestAnimationFrame(loop);
 }
 
-// Start the game with Level 1
 resetGame();
+state = "menu";
 requestAnimationFrame(loop);
