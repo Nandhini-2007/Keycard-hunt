@@ -36,9 +36,18 @@ button {
   cursor: pointer;
   box-shadow: 0 0 12px rgba(79, 195, 247, 0.35);
   transition: background 0.15s, transform 0.1s;
+  margin: 0 4px;
 }
 button:hover { background: #81d4fa; }
 button:active { transform: scale(0.97); }
+
+button.secondary {
+  background: #2a2f3c;
+  color: #cfe8ff;
+  box-shadow: none;
+  border: 1px solid #4a505c;
+}
+button.secondary:hover { background: #3a4052; }
 
 .help {
   margin-top: 12px;

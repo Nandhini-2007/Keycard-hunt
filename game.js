@@ -18,6 +18,86 @@ const MAX_VIOLATIONS = 3;
 const ENERGY_PER_PIXEL = 1;
 const SWITCH_COST = 40;
 
+// ---------- SOUND (Web Audio, no files needed) ----------
+let audioCtx = null;
+let master = null;
+let muted = false;
+
+// Browsers only allow audio after a user action, so this is called on input
+function ensureAudio() {
+  if (audioCtx) {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return; // no audio support: game still works silently
+  audioCtx = new AC();
+  master = audioCtx.createGain();
+  master.gain.value = 0.3;
+  master.connect(audioCtx.destination);
+}
+
+// One short synthesized note. slideTo glides the pitch, delay schedules it later.
+function tone(freq, dur, type, vol, slideTo, delay) {
+  if (!audioCtx || muted) return;
+  const t = audioCtx.currentTime + (delay || 0);
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = type || "square";
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol || 0.2, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+}
+
+const sfx = {
+  pickup() {
+    tone(660, 0.08, "triangle", 0.25);
+    tone(990, 0.14, "triangle", 0.25, null, 0.07);
+  },
+  violation() {
+    tone(180, 0.35, "sawtooth", 0.3, 70);
+  },
+  gateOpen() {
+    tone(300, 0.18, "square", 0.15, 700);
+  },
+  gateClose() {
+    tone(600, 0.18, "square", 0.15, 250);
+  },
+  tick() {
+    tone(1000, 0.05, "square", 0.1);
+  },
+  lowEnergy() {
+    tone(440, 0.12, "square", 0.2);
+    tone(440, 0.12, "square", 0.2, null, 0.18);
+  },
+  win() {
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, "triangle", 0.28, null, i * 0.12));
+  },
+  lose() {
+    [392, 330, 262, 196].forEach((f, i) => tone(f, 0.3, "sawtooth", 0.22, null, i * 0.18));
+  },
+  restart() {
+    tone(500, 0.06, "square", 0.12);
+  }
+};
+
+// Mute toggle (button + M key)
+const muteBtn = document.getElementById("muteBtn");
+function toggleMute() {
+  muted = !muted;
+  muteBtn.textContent = muted ? "Sound: OFF (M)" : "Sound: ON (M)";
+}
+muteBtn.addEventListener("click", () => {
+  ensureAudio();
+  toggleMute();
+  muteBtn.blur();
+});
+
 // ---------- LEVEL DATA ----------
 const LEVELS = [
   {
@@ -85,12 +165,14 @@ let levelStartScore = 0;
 // Game state: "playing", "levelclear", "won", "lost"
 let state = "playing";
 let endReason = "";
-let endTimer = 0; // seconds since the end screen appeared (for fade-in)
+let endTimer = 0;
 
 // HUD values
 let score = 0;
 let timeLeft = LEVELS[0].time;
 let cardsCollected = 0;
+let lastSecond = 0;          // for the countdown tick sound
+let lowEnergyWarned = false; // so the low-energy beep plays only once
 
 // Energy (maxEnergy = 0 means no cap)
 let energy = 0;
@@ -100,7 +182,7 @@ let maxEnergy = 0;
 let violations = 0;
 let inZone = false;
 
-// Player (faceX/faceY = direction the eyes look)
+// Player
 const player = { x: 0, y: 0, w: 24, h: 24, speed: 180, faceX: 1, faceY: 0 };
 
 // Filled in by loadLevel()
@@ -120,7 +202,6 @@ function addPopup(text, x, y, color) {
   popups.push({ text, x, y, color, life: 1.0 });
 }
 
-// Small burst of colored particles
 function burst(x, y, color, count) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
@@ -149,7 +230,6 @@ bgCanvas.height = H;
   b.fillStyle = "#1a1a26";
   b.fillRect(0, 0, W, H);
 
-  // checkered floor tiles
   for (let y = HUD_H; y < H; y += 40) {
     for (let x = 0; x < W; x += 40) {
       if ((x / 40 + y / 40) % 2 === 0) {
@@ -159,7 +239,6 @@ bgCanvas.height = H;
     }
   }
 
-  // faint grid lines
   b.strokeStyle = "rgba(255, 255, 255, 0.045)";
   b.lineWidth = 1;
   for (let x = 0; x <= W; x += 40) {
@@ -169,7 +248,6 @@ bgCanvas.height = H;
     b.beginPath(); b.moveTo(0, y + 0.5); b.lineTo(W, y + 0.5); b.stroke();
   }
 
-  // dark vignette toward the edges
   const g = b.createRadialGradient(W / 2, H / 2, 150, W / 2, H / 2, 520);
   g.addColorStop(0, "rgba(0, 0, 0, 0)");
   g.addColorStop(1, "rgba(0, 0, 0, 0.5)");
@@ -204,10 +282,12 @@ function loadLevel(index) {
   cardsTotal = cards.length;
 
   timeLeft = lvl.time;
+  lastSecond = Math.ceil(timeLeft);
   cardsCollected = 0;
 
   maxEnergy = lvl.energy || 0;
   energy = maxEnergy;
+  lowEnergyWarned = false;
 
   player.x = lvl.start.x;
   player.y = lvl.start.y;
@@ -241,17 +321,20 @@ function nextLevel() {
   violations = 0;
   inZone = false;
   loadLevel(currentLevel + 1);
+  sfx.restart();
 }
 
 // Keyboard input
 const keys = {};
 window.addEventListener("keydown", (e) => {
+  ensureAudio(); // first key press unlocks sound
   const k = e.key.toLowerCase();
   keys[k] = true;
   if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) {
     e.preventDefault();
   }
-  if (k === "r") resetGame();
+  if (k === "m" && !e.repeat) toggleMute();
+  if (k === "r" && !e.repeat) { resetGame(); sfx.restart(); }
   if ((k === "enter" || k === " ") && state === "levelclear") nextLevel();
 });
 window.addEventListener("keyup", (e) => {
@@ -259,12 +342,15 @@ window.addEventListener("keyup", (e) => {
 });
 
 canvas.addEventListener("click", () => {
+  ensureAudio();
   if (state === "levelclear") nextLevel();
 });
 
 const restartBtn = document.getElementById("restartBtn");
 restartBtn.addEventListener("click", () => {
+  ensureAudio();
   resetGame();
+  sfx.restart();
   restartBtn.blur();
 });
 
@@ -312,6 +398,7 @@ function updateSwitches() {
       }
       addPopup(label, s.x + s.w / 2, s.y - 8, opened ? "#66ff99" : "#ff8a8a");
       burst(s.x + s.w / 2, s.y + s.h / 2, opened ? "#66ff99" : "#ffd54a", 14);
+      if (opened) sfx.gateOpen(); else sfx.gateClose();
     }
     s.pressed = touching;
   }
@@ -322,12 +409,12 @@ function endGame(result, reason) {
   endReason = reason;
   endTimer = 0;
   inZone = false;
+  if (result === "lost") sfx.lose(); else sfx.win();
 }
 
 function update(dt) {
   animTime += dt;
 
-  // effects keep animating even after the game ends
   for (const p of popups) {
     p.y -= 40 * dt;
     p.life -= dt;
@@ -356,6 +443,13 @@ function update(dt) {
 
   timeLeft = Math.max(0, timeLeft - dt);
 
+  // countdown tick: once per second during the last 10 seconds
+  const sec = Math.ceil(timeLeft);
+  if (sec !== lastSecond) {
+    if (sec <= 10 && sec > 0) sfx.tick();
+    lastSecond = sec;
+  }
+
   let dx = 0;
   let dy = 0;
   if (keys["arrowleft"] || keys["a"]) dx -= 1;
@@ -368,7 +462,6 @@ function update(dt) {
     dy *= Math.SQRT1_2;
   }
 
-  // eyes follow the movement direction
   if (dx !== 0 || dy !== 0) {
     player.faceX = dx;
     player.faceY = dy;
@@ -394,6 +487,12 @@ function update(dt) {
 
   updateSwitches();
 
+  // low-energy warning beep (once per level attempt)
+  if (hasEnergyCap() && !lowEnergyWarned && energy / maxEnergy < 0.2) {
+    lowEnergyWarned = true;
+    sfx.lowEnergy();
+  }
+
   // Zone-entry detection (one penalty per entry)
   const touching = getZoneAt(player) !== null;
   if (touching && !inZone) {
@@ -403,6 +502,7 @@ function update(dt) {
     burst(player.x + player.w / 2, player.y + player.h / 2, "#ff5252", 18);
     shakeTime = 0.25;
     flashTime = 0.3;
+    sfx.violation();
   }
   inZone = touching;
 
@@ -414,6 +514,7 @@ function update(dt) {
       score += CARD_POINTS;
       addPopup("+" + CARD_POINTS, c.x, c.y - 6, "#ffd54a");
       burst(c.x + c.w / 2, c.y + c.h / 2, "#4fc3f7", 16);
+      sfx.pickup();
     }
   }
 
@@ -461,7 +562,6 @@ function getHint() {
 
 // ---------- DRAW FUNCTIONS ----------
 function drawHUD() {
-  // bar with a subtle vertical gradient
   const g = ctx.createLinearGradient(0, 0, 0, HUD_H);
   g.addColorStop(0, "#14141f");
   g.addColorStop(1, "#08080e");
@@ -479,7 +579,6 @@ function drawHUD() {
   ctx.fillStyle = "#ffd54a";
   ctx.fillText("Score: " + score, 15, HUD_H / 2);
 
-  // timer pulses red when low
   ctx.textAlign = "center";
   if (timeLeft <= 10 && state === "playing") {
     ctx.fillStyle = Math.floor(animTime * 4) % 2 === 0 ? "#ff5252" : "#ff9a9a";
@@ -511,12 +610,10 @@ function drawEnergyBar() {
   const y = HUD_H + 8;
   const pct = Math.max(0, energy / maxEnergy);
 
-  // frame
   ctx.fillStyle = "#08080e";
   rr(x - 3, y - 3, barW + 6, barH + 6, 6);
   ctx.fill();
 
-  // fill color changes as energy drops; flashes when very low
   let color = "#66ff99";
   if (pct < 0.4) color = "#ffd54a";
   if (pct < 0.2) color = (Math.floor(animTime * 6) % 2 === 0) ? "#ff5252" : "#ff9a9a";
@@ -524,7 +621,6 @@ function drawEnergyBar() {
     ctx.fillStyle = color;
     rr(x, y, Math.max(6, barW * pct), barH, 4);
     ctx.fill();
-    // gloss strip
     ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
     rr(x + 2, y + 2, Math.max(2, barW * pct - 4), 4, 2);
     ctx.fill();
@@ -567,11 +663,9 @@ function drawZones() {
   for (const z of zones) {
     const on = z.on;
 
-    // base fill
     ctx.fillStyle = on ? "rgba(255, 60, 60, 0.20)" : "rgba(102, 255, 153, 0.07)";
     ctx.fillRect(z.x, z.y, z.w, z.h);
 
-    // moving hazard stripes (only on active zones)
     if (on) {
       ctx.save();
       ctx.beginPath();
@@ -589,7 +683,6 @@ function drawZones() {
       ctx.restore();
     }
 
-    // pulsing dashed border
     ctx.globalAlpha = on ? 0.7 + 0.3 * Math.sin(animTime * 4) : 1;
     ctx.strokeStyle = on ? "#ff5252" : "#66ff99";
     ctx.lineWidth = 2;
@@ -610,7 +703,6 @@ function drawZones() {
 
 function drawSwitches() {
   for (const s of switches) {
-    // link lines
     ctx.strokeStyle = "rgba(255, 213, 74, 0.35)";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 5]);
@@ -623,7 +715,6 @@ function drawSwitches() {
     }
     ctx.setLineDash([]);
 
-    // pad, glowing while not pressed
     ctx.shadowColor = "#ffd54a";
     ctx.shadowBlur = s.pressed ? 0 : 8 + 6 * Math.sin(animTime * 4);
     ctx.fillStyle = s.pressed ? "#8a6d00" : "#ffd54a";
@@ -643,20 +734,16 @@ function drawSwitches() {
 
 function drawWalls() {
   for (const wall of walls) {
-    // shadow on the floor
     ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
     ctx.fillRect(wall.x + 4, wall.y + 4, wall.w, wall.h);
 
-    // body
     ctx.fillStyle = "#4a505c";
     ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
 
-    // light top/left edge
     ctx.fillStyle = "#7a8394";
     ctx.fillRect(wall.x, wall.y, wall.w, 2);
     ctx.fillRect(wall.x, wall.y, 2, wall.h);
 
-    // dark bottom/right edge
     ctx.fillStyle = "#2f333c";
     ctx.fillRect(wall.x, wall.y + wall.h - 2, wall.w, 2);
     ctx.fillRect(wall.x + wall.w - 2, wall.y, 2, wall.h);
@@ -668,7 +755,6 @@ function drawCards() {
     if (c.collected) continue;
     const bob = Math.sin(animTime * 4 + c.x) * 3;
 
-    // soft glow
     ctx.shadowColor = "#4fc3f7";
     ctx.shadowBlur = 12 + 4 * Math.sin(animTime * 3 + c.x);
     ctx.fillStyle = "#4fc3f7";
@@ -676,11 +762,9 @@ function drawCards() {
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // magnetic stripe
     ctx.fillStyle = "#0b3d52";
     ctx.fillRect(c.x, c.y + bob + 3, c.w, 3);
 
-    // chip
     ctx.fillStyle = "#ffd54a";
     ctx.fillRect(c.x + 3, c.y + bob + 8, 5, 4);
 
@@ -695,13 +779,11 @@ function drawPlayer() {
   const cx = player.x + player.w / 2;
   const cy = player.y + player.h / 2;
 
-  // ground shadow
   ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
   ctx.beginPath();
   ctx.ellipse(cx, player.y + player.h + 2, 12, 4, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // glowing body
   const body = inZone ? "#ff3b3b" : "#66ff99";
   ctx.shadowColor = body;
   ctx.shadowBlur = 14;
@@ -710,12 +792,10 @@ function drawPlayer() {
   ctx.fill();
   ctx.shadowBlur = 0;
 
-  // highlight
   ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
   rr(player.x + 3, player.y + 3, player.w - 6, 6, 3);
   ctx.fill();
 
-  // eyes look where the player is heading
   const ex = player.faceX * 3;
   const ey = player.faceY * 3;
   ctx.fillStyle = "#0b0b12";
@@ -750,7 +830,6 @@ function drawPopups() {
   ctx.textBaseline = "middle";
   for (const p of popups) {
     ctx.globalAlpha = Math.max(0, p.life);
-    // dark outline so text stays readable on any background
     ctx.lineWidth = 4;
     ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
     ctx.strokeText(p.text, p.x, p.y);
@@ -778,7 +857,6 @@ function drawEndScreen() {
     footer = "Press R or click Restart to retry this level";
   }
 
-  // fade the whole overlay in over ~0.35 seconds
   ctx.globalAlpha = Math.min(1, endTimer / 0.35);
 
   ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
@@ -813,7 +891,6 @@ function draw() {
   ctx.fillStyle = "#1a1a26";
   ctx.fillRect(0, 0, W, H);
 
-  // world layer (shakes on violations)
   ctx.save();
   if (shakeTime > 0) {
     const m = shakeTime * 30;
@@ -829,13 +906,11 @@ function draw() {
   drawPopups();
   ctx.restore();
 
-  // red flash after a violation
   if (flashTime > 0) {
     ctx.fillStyle = "rgba(255, 0, 0, " + (flashTime / 0.3) * 0.22 + ")";
     ctx.fillRect(0, HUD_H, W, PLAY_BOTTOM - HUD_H);
   }
 
-  // UI layer (never shakes)
   drawWarning();
   drawHintBar();
   drawHUD();
