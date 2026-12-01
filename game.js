@@ -6,6 +6,7 @@ const H = canvas.height;
 const HUD_H = 40;
 const HINT_H = 30;
 const PLAY_BOTTOM = H - HINT_H;
+const FONT = "'Segoe UI', Arial, sans-serif";
 
 // Scoring and rules
 const CARD_POINTS = 100;
@@ -14,12 +15,10 @@ const TIME_BONUS = 10;
 const MAX_VIOLATIONS = 3;
 
 // Energy rules (only used on levels with an energy cap)
-const ENERGY_PER_PIXEL = 1;  // energy spent per pixel walked
-const SWITCH_COST = 40;      // energy spent each time a switch is toggled
+const ENERGY_PER_PIXEL = 1;
+const SWITCH_COST = 40;
 
 // ---------- LEVEL DATA ----------
-// zone.on defaults to true. A switch's "links" are zone numbers (0 = first zone).
-// energy: 0 means no energy limit on that level.
 const LEVELS = [
   {
     name: "Level 1: Training",
@@ -64,8 +63,8 @@ const LEVELS = [
       { x: 430, y: 50,  w: 100, h: 70 },   // 2
       { x: 430, y: 400, w: 160, h: 70 },   // 3
       { x: 660, y: 170, w: 90,  h: 70 },   // 4
-      { x: 388, y: 140, w: 44,  h: 80 },   // 5: gate 1 (closed at start)
-      { x: 588, y: 296, w: 44,  h: 84 }    // 6: gate 2 (closed at start)
+      { x: 388, y: 140, w: 44,  h: 80 },   // 5: gate 1
+      { x: 588, y: 296, w: 44,  h: 84 }    // 6: gate 2
     ],
     switches: [
       { x: 250, y: 180, w: 22, h: 22, links: [5] },
@@ -86,13 +85,14 @@ let levelStartScore = 0;
 // Game state: "playing", "levelclear", "won", "lost"
 let state = "playing";
 let endReason = "";
+let endTimer = 0; // seconds since the end screen appeared (for fade-in)
 
 // HUD values
 let score = 0;
 let timeLeft = LEVELS[0].time;
 let cardsCollected = 0;
 
-// Energy (maxEnergy = 0 means this level has no cap)
+// Energy (maxEnergy = 0 means no cap)
 let energy = 0;
 let maxEnergy = 0;
 
@@ -100,8 +100,8 @@ let maxEnergy = 0;
 let violations = 0;
 let inZone = false;
 
-// Player
-const player = { x: 0, y: 0, w: 24, h: 24, speed: 180 };
+// Player (faceX/faceY = direction the eyes look)
+const player = { x: 0, y: 0, w: 24, h: 24, speed: 180, faceX: 1, faceY: 0 };
 
 // Filled in by loadLevel()
 let walls = [];
@@ -110,15 +110,86 @@ let switches = [];
 let cards = [];
 let cardsTotal = 0;
 
-// Floating text popups
+// Effects
 const popups = [];
+const particles = [];
+let shakeTime = 0;
+let flashTime = 0;
 
 function addPopup(text, x, y, color) {
   popups.push({ text, x, y, color, life: 1.0 });
 }
 
+// Small burst of colored particles
+function burst(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 60 + Math.random() * 120;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s - 40,
+      life: 0.5 + Math.random() * 0.3,
+      max: 0.8,
+      color
+    });
+  }
+}
+
 function hasEnergyCap() {
   return maxEnergy > 0;
+}
+
+// ---------- PRE-DRAWN BACKGROUND ----------
+const bgCanvas = document.createElement("canvas");
+bgCanvas.width = W;
+bgCanvas.height = H;
+(function buildBackground() {
+  const b = bgCanvas.getContext("2d");
+  b.fillStyle = "#1a1a26";
+  b.fillRect(0, 0, W, H);
+
+  // checkered floor tiles
+  for (let y = HUD_H; y < H; y += 40) {
+    for (let x = 0; x < W; x += 40) {
+      if ((x / 40 + y / 40) % 2 === 0) {
+        b.fillStyle = "rgba(255, 255, 255, 0.025)";
+        b.fillRect(x, y, 40, 40);
+      }
+    }
+  }
+
+  // faint grid lines
+  b.strokeStyle = "rgba(255, 255, 255, 0.045)";
+  b.lineWidth = 1;
+  for (let x = 0; x <= W; x += 40) {
+    b.beginPath(); b.moveTo(x + 0.5, HUD_H); b.lineTo(x + 0.5, H); b.stroke();
+  }
+  for (let y = HUD_H; y <= H; y += 40) {
+    b.beginPath(); b.moveTo(0, y + 0.5); b.lineTo(W, y + 0.5); b.stroke();
+  }
+
+  // dark vignette toward the edges
+  const g = b.createRadialGradient(W / 2, H / 2, 150, W / 2, H / 2, 520);
+  g.addColorStop(0, "rgba(0, 0, 0, 0)");
+  g.addColorStop(1, "rgba(0, 0, 0, 0.5)");
+  b.fillStyle = g;
+  b.fillRect(0, 0, W, H);
+})();
+
+// Rounded rectangle path helper
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
 }
 
 // Copies a level's data into the live game variables
@@ -140,8 +211,13 @@ function loadLevel(index) {
 
   player.x = lvl.start.x;
   player.y = lvl.start.y;
+  player.faceX = 1;
+  player.faceY = 0;
 
   popups.length = 0;
+  particles.length = 0;
+  shakeTime = 0;
+  flashTime = 0;
 }
 
 function resetGame() {
@@ -211,7 +287,6 @@ function hitsWall(rect) {
   return false;
 }
 
-// Only zones that are switched on count
 function getZoneAt(rect) {
   for (const z of zones) {
     if (z.on && rectsOverlap(rect, z)) return z;
@@ -230,13 +305,13 @@ function updateSwitches() {
         if (!zones[idx].on) opened = true;
       }
 
-      // toggling a switch costs energy on capped levels
       let label = opened ? "GATE OPEN" : "GATE CLOSED";
       if (hasEnergyCap()) {
         energy = Math.max(0, energy - SWITCH_COST);
         label += "  -" + SWITCH_COST + " energy";
       }
       addPopup(label, s.x + s.w / 2, s.y - 8, opened ? "#66ff99" : "#ff8a8a");
+      burst(s.x + s.w / 2, s.y + s.h / 2, opened ? "#66ff99" : "#ffd54a", 14);
     }
     s.pressed = touching;
   }
@@ -245,12 +320,14 @@ function updateSwitches() {
 function endGame(result, reason) {
   state = result;
   endReason = reason;
+  endTimer = 0;
   inZone = false;
 }
 
 function update(dt) {
   animTime += dt;
 
+  // effects keep animating even after the game ends
   for (const p of popups) {
     p.y -= 40 * dt;
     p.life -= dt;
@@ -259,7 +336,23 @@ function update(dt) {
     if (popups[i].life <= 0) popups.splice(i, 1);
   }
 
-  if (state !== "playing") return;
+  for (const p of particles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 200 * dt;
+    p.life -= dt;
+  }
+  for (let i = particles.length - 1; i >= 0; i--) {
+    if (particles[i].life <= 0) particles.splice(i, 1);
+  }
+
+  shakeTime = Math.max(0, shakeTime - dt);
+  flashTime = Math.max(0, flashTime - dt);
+
+  if (state !== "playing") {
+    endTimer += dt;
+    return;
+  }
 
   timeLeft = Math.max(0, timeLeft - dt);
 
@@ -275,7 +368,12 @@ function update(dt) {
     dy *= Math.SQRT1_2;
   }
 
-  // remember where the frame started, to measure distance moved
+  // eyes follow the movement direction
+  if (dx !== 0 || dy !== 0) {
+    player.faceX = dx;
+    player.faceY = dy;
+  }
+
   const startX = player.x;
   const startY = player.y;
 
@@ -289,13 +387,11 @@ function update(dt) {
   player.y = Math.max(HUD_H, Math.min(PLAY_BOTTOM - player.h, player.y));
   if (hitsWall(player)) player.y = oldY;
 
-  // Energy drain: only the distance actually moved (walls block = no cost)
   if (hasEnergyCap()) {
     const moved = Math.hypot(player.x - startX, player.y - startY);
     energy = Math.max(0, energy - moved * ENERGY_PER_PIXEL);
   }
 
-  // Switches first, so a gate you just opened is safe right away
   updateSwitches();
 
   // Zone-entry detection (one penalty per entry)
@@ -304,6 +400,9 @@ function update(dt) {
     violations++;
     score = Math.max(0, score - VIOLATION_PENALTY);
     addPopup("-" + VIOLATION_PENALTY, player.x, player.y - 6, "#ff5252");
+    burst(player.x + player.w / 2, player.y + player.h / 2, "#ff5252", 18);
+    shakeTime = 0.25;
+    flashTime = 0.3;
   }
   inZone = touching;
 
@@ -314,10 +413,11 @@ function update(dt) {
       cardsCollected++;
       score += CARD_POINTS;
       addPopup("+" + CARD_POINTS, c.x, c.y - 6, "#ffd54a");
+      burst(c.x + c.w / 2, c.y + c.h / 2, "#4fc3f7", 16);
     }
   }
 
-  // Win check first: grabbing the last card with 0 energy left still counts
+  // Win check first
   if (cardsCollected === cardsTotal) {
     const bonus = Math.floor(timeLeft) * TIME_BONUS;
     score += bonus;
@@ -359,28 +459,40 @@ function getHint() {
   return "Last card! Reach it without touching any red zone.";
 }
 
+// ---------- DRAW FUNCTIONS ----------
 function drawHUD() {
-  ctx.fillStyle = "#0b0b12";
+  // bar with a subtle vertical gradient
+  const g = ctx.createLinearGradient(0, 0, 0, HUD_H);
+  g.addColorStop(0, "#14141f");
+  g.addColorStop(1, "#08080e");
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, HUD_H);
-  ctx.fillStyle = "#444";
+  ctx.fillStyle = "#4fc3f7";
+  ctx.globalAlpha = 0.5;
   ctx.fillRect(0, HUD_H - 2, W, 2);
+  ctx.globalAlpha = 1;
 
-  ctx.font = "bold 18px sans-serif";
+  ctx.font = "bold 18px " + FONT;
   ctx.textBaseline = "middle";
 
   ctx.textAlign = "left";
   ctx.fillStyle = "#ffd54a";
   ctx.fillText("Score: " + score, 15, HUD_H / 2);
 
+  // timer pulses red when low
   ctx.textAlign = "center";
-  ctx.fillStyle = timeLeft <= 10 ? "#ff5252" : "#ffffff";
+  if (timeLeft <= 10 && state === "playing") {
+    ctx.fillStyle = Math.floor(animTime * 4) % 2 === 0 ? "#ff5252" : "#ff9a9a";
+  } else {
+    ctx.fillStyle = "#ffffff";
+  }
   ctx.fillText("Time: " + Math.ceil(timeLeft), W / 2, HUD_H / 2);
 
   ctx.textAlign = "right";
   ctx.fillStyle = "#4fc3f7";
   ctx.fillText("Keycards: " + cardsCollected + "/" + cardsTotal, W - 15, HUD_H / 2);
 
-  ctx.font = "bold 14px sans-serif";
+  ctx.font = "bold 14px " + FONT;
   ctx.textAlign = "left";
   ctx.fillStyle = violations > 0 ? "#ff5252" : "#aaaaaa";
   ctx.fillText("Violations: " + violations + "/" + MAX_VIOLATIONS, 15, HUD_H + 16);
@@ -390,32 +502,40 @@ function drawHUD() {
   ctx.fillText(LEVELS[currentLevel].name, W - 15, HUD_H + 16);
 }
 
-// Energy bar, shown only on levels with an energy cap
 function drawEnergyBar() {
   if (!hasEnergyCap()) return;
 
   const barW = 220;
-  const barH = 12;
+  const barH = 14;
   const x = W / 2 - barW / 2;
-  const y = HUD_H + 10;
+  const y = HUD_H + 8;
   const pct = Math.max(0, energy / maxEnergy);
 
   // frame
-  ctx.fillStyle = "#0b0b12";
-  ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+  ctx.fillStyle = "#08080e";
+  rr(x - 3, y - 3, barW + 6, barH + 6, 6);
+  ctx.fill();
 
   // fill color changes as energy drops; flashes when very low
   let color = "#66ff99";
   if (pct < 0.4) color = "#ffd54a";
   if (pct < 0.2) color = (Math.floor(animTime * 6) % 2 === 0) ? "#ff5252" : "#ff9a9a";
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, barW * pct, barH);
+  if (pct > 0) {
+    ctx.fillStyle = color;
+    rr(x, y, Math.max(6, barW * pct), barH, 4);
+    ctx.fill();
+    // gloss strip
+    ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+    rr(x + 2, y + 2, Math.max(2, barW * pct - 4), 4, 2);
+    ctx.fill();
+  }
 
-  ctx.strokeStyle = "#ffffff";
+  ctx.strokeStyle = "#8a90a0";
   ctx.lineWidth = 1;
-  ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+  rr(x - 3, y - 3, barW + 6, barH + 6, 6);
+  ctx.stroke();
 
-  ctx.font = "bold 11px sans-serif";
+  ctx.font = "bold 11px " + FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#ffffff";
@@ -426,12 +546,17 @@ function drawHintBar() {
   const text = getHint();
   if (!text) return;
 
-  ctx.fillStyle = "#0b0b12";
+  const g = ctx.createLinearGradient(0, PLAY_BOTTOM, 0, H);
+  g.addColorStop(0, "#14141f");
+  g.addColorStop(1, "#08080e");
+  ctx.fillStyle = g;
   ctx.fillRect(0, PLAY_BOTTOM, W, HINT_H);
-  ctx.fillStyle = "#444";
+  ctx.fillStyle = inZone ? "#ff5252" : "#4fc3f7";
+  ctx.globalAlpha = 0.5;
   ctx.fillRect(0, PLAY_BOTTOM, W, 2);
+  ctx.globalAlpha = 1;
 
-  ctx.font = "bold 15px sans-serif";
+  ctx.font = "bold 15px " + FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = inZone ? "#ff5252" : "#cfe8ff";
@@ -442,18 +567,40 @@ function drawZones() {
   for (const z of zones) {
     const on = z.on;
 
-    ctx.fillStyle = on ? "rgba(255, 60, 60, 0.25)" : "rgba(102, 255, 153, 0.08)";
+    // base fill
+    ctx.fillStyle = on ? "rgba(255, 60, 60, 0.20)" : "rgba(102, 255, 153, 0.07)";
     ctx.fillRect(z.x, z.y, z.w, z.h);
 
+    // moving hazard stripes (only on active zones)
+    if (on) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(z.x, z.y, z.w, z.h);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(255, 82, 82, 0.18)";
+      ctx.lineWidth = 6;
+      const off = (animTime * 20) % 24;
+      for (let i = -z.h; i < z.w + z.h; i += 24) {
+        ctx.beginPath();
+        ctx.moveTo(z.x + i + off, z.y + z.h);
+        ctx.lineTo(z.x + i + off + z.h, z.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // pulsing dashed border
+    ctx.globalAlpha = on ? 0.7 + 0.3 * Math.sin(animTime * 4) : 1;
     ctx.strokeStyle = on ? "#ff5252" : "#66ff99";
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
     ctx.strokeRect(z.x, z.y, z.w, z.h);
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
     if (z.w >= 80) {
       ctx.fillStyle = on ? "#ff8a8a" : "#9dffbf";
-      ctx.font = "bold 12px sans-serif";
+      ctx.font = "bold 12px " + FONT;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(on ? "RESTRICTED" : "OPEN", z.x + z.w / 2, z.y + z.h / 2);
@@ -463,6 +610,7 @@ function drawZones() {
 
 function drawSwitches() {
   for (const s of switches) {
+    // link lines
     ctx.strokeStyle = "rgba(255, 213, 74, 0.35)";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 5]);
@@ -475,11 +623,18 @@ function drawSwitches() {
     }
     ctx.setLineDash([]);
 
+    // pad, glowing while not pressed
+    ctx.shadowColor = "#ffd54a";
+    ctx.shadowBlur = s.pressed ? 0 : 8 + 6 * Math.sin(animTime * 4);
     ctx.fillStyle = s.pressed ? "#8a6d00" : "#ffd54a";
-    ctx.fillRect(s.x, s.y, s.w, s.h);
+    rr(s.x, s.y, s.w, s.h, 4);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
-    ctx.strokeRect(s.x, s.y, s.w, s.h);
+    rr(s.x, s.y, s.w, s.h, 4);
+    ctx.stroke();
 
     ctx.fillStyle = "#0b0b12";
     ctx.fillRect(s.x + s.w / 2 - 2, s.y + 4, 4, s.h - 8);
@@ -487,9 +642,24 @@ function drawSwitches() {
 }
 
 function drawWalls() {
-  ctx.fillStyle = "#5c6370";
   for (const wall of walls) {
+    // shadow on the floor
+    ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+    ctx.fillRect(wall.x + 4, wall.y + 4, wall.w, wall.h);
+
+    // body
+    ctx.fillStyle = "#4a505c";
     ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+
+    // light top/left edge
+    ctx.fillStyle = "#7a8394";
+    ctx.fillRect(wall.x, wall.y, wall.w, 2);
+    ctx.fillRect(wall.x, wall.y, 2, wall.h);
+
+    // dark bottom/right edge
+    ctx.fillStyle = "#2f333c";
+    ctx.fillRect(wall.x, wall.y + wall.h - 2, wall.w, 2);
+    ctx.fillRect(wall.x + wall.w - 2, wall.y, 2, wall.h);
   }
 }
 
@@ -498,38 +668,92 @@ function drawCards() {
     if (c.collected) continue;
     const bob = Math.sin(animTime * 4 + c.x) * 3;
 
+    // soft glow
+    ctx.shadowColor = "#4fc3f7";
+    ctx.shadowBlur = 12 + 4 * Math.sin(animTime * 3 + c.x);
     ctx.fillStyle = "#4fc3f7";
-    ctx.fillRect(c.x, c.y + bob, c.w, c.h);
+    rr(c.x, c.y + bob, c.w, c.h, 3);
+    ctx.fill();
+    ctx.shadowBlur = 0;
 
+    // magnetic stripe
     ctx.fillStyle = "#0b3d52";
     ctx.fillRect(c.x, c.y + bob + 3, c.w, 3);
 
+    // chip
+    ctx.fillStyle = "#ffd54a";
+    ctx.fillRect(c.x + 3, c.y + bob + 8, 5, 4);
+
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 1;
-    ctx.strokeRect(c.x, c.y + bob, c.w, c.h);
+    rr(c.x, c.y + bob, c.w, c.h, 3);
+    ctx.stroke();
   }
 }
 
 function drawPlayer() {
-  ctx.fillStyle = inZone ? "#ff3b3b" : "#66ff99";
-  ctx.fillRect(player.x, player.y, player.w, player.h);
+  const cx = player.x + player.w / 2;
+  const cy = player.y + player.h / 2;
+
+  // ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(cx, player.y + player.h + 2, 12, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // glowing body
+  const body = inZone ? "#ff3b3b" : "#66ff99";
+  ctx.shadowColor = body;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = body;
+  rr(player.x, player.y, player.w, player.h, 6);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // highlight
+  ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+  rr(player.x + 3, player.y + 3, player.w - 6, 6, 3);
+  ctx.fill();
+
+  // eyes look where the player is heading
+  const ex = player.faceX * 3;
+  const ey = player.faceY * 3;
+  ctx.fillStyle = "#0b0b12";
+  ctx.fillRect(cx - 6 + ex, cy - 3 + ey, 4, 5);
+  ctx.fillRect(cx + 2 + ex, cy - 3 + ey, 4, 5);
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max));
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
 }
 
 function drawWarning() {
   if (!inZone || state !== "playing") return;
-  ctx.font = "bold 28px sans-serif";
+  ctx.font = "bold 28px " + FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  ctx.shadowColor = "#ff3b3b";
+  ctx.shadowBlur = 12;
   ctx.fillStyle = "#ff3b3b";
   ctx.fillText("VIOLATION!", W / 2, HUD_H + 50);
+  ctx.shadowBlur = 0;
 }
 
 function drawPopups() {
-  ctx.font = "bold 18px sans-serif";
+  ctx.font = "bold 18px " + FONT;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const p of popups) {
     ctx.globalAlpha = Math.max(0, p.life);
+    // dark outline so text stays readable on any background
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
+    ctx.strokeText(p.text, p.x, p.y);
     ctx.fillStyle = p.color;
     ctx.fillText(p.text, p.x, p.y);
   }
@@ -554,39 +778,64 @@ function drawEndScreen() {
     footer = "Press R or click Restart to retry this level";
   }
 
-  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+  // fade the whole overlay in over ~0.35 seconds
+  ctx.globalAlpha = Math.min(1, endTimer / 0.35);
+
+  ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
   ctx.fillRect(0, 0, W, H);
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  ctx.font = "bold 56px sans-serif";
+  ctx.font = "bold 56px " + FONT;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 20;
   ctx.fillStyle = color;
   ctx.fillText(title, W / 2, H / 2 - 60);
+  ctx.shadowBlur = 0;
 
-  ctx.font = "20px sans-serif";
+  ctx.font = "20px " + FONT;
   ctx.fillStyle = "#ffffff";
   ctx.fillText(endReason, W / 2, H / 2);
 
-  ctx.font = "bold 28px sans-serif";
+  ctx.font = "bold 28px " + FONT;
   ctx.fillStyle = "#ffd54a";
   ctx.fillText((state === "won" ? "Final Score: " : "Score: ") + score, W / 2, H / 2 + 50);
 
-  ctx.font = "16px sans-serif";
+  ctx.font = "16px " + FONT;
   ctx.fillStyle = "#aaaaaa";
   ctx.fillText(footer, W / 2, H / 2 + 100);
+
+  ctx.globalAlpha = 1;
 }
 
 function draw() {
-  ctx.fillStyle = "#1e1e2a";
+  ctx.fillStyle = "#1a1a26";
   ctx.fillRect(0, 0, W, H);
 
+  // world layer (shakes on violations)
+  ctx.save();
+  if (shakeTime > 0) {
+    const m = shakeTime * 30;
+    ctx.translate((Math.random() - 0.5) * m, (Math.random() - 0.5) * m);
+  }
+  ctx.drawImage(bgCanvas, 0, 0);
   drawZones();
   drawSwitches();
   drawWalls();
   drawCards();
   drawPlayer();
+  drawParticles();
   drawPopups();
+  ctx.restore();
+
+  // red flash after a violation
+  if (flashTime > 0) {
+    ctx.fillStyle = "rgba(255, 0, 0, " + (flashTime / 0.3) * 0.22 + ")";
+    ctx.fillRect(0, HUD_H, W, PLAY_BOTTOM - HUD_H);
+  }
+
+  // UI layer (never shakes)
   drawWarning();
   drawHintBar();
   drawHUD();

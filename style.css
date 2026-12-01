@@ -1,7 +1,30 @@
-body { background:#111; color:#eee; text-align:center; font-family:sans-serif; }
-canvas { background:#1e1e2a; border:2px solid #444; }
+body {
+  background: radial-gradient(circle at 50% 0%, #1b1b2b 0%, #0c0c12 70%);
+  color: #eee;
+  text-align: center;
+  font-family: "Segoe UI", Arial, sans-serif;
+  margin: 0;
+  padding: 16px 0 30px;
+  min-height: 100vh;
+}
 
-.controls { margin-top: 12px; }
+h1 {
+  margin: 6px 0 14px;
+  font-size: 34px;
+  letter-spacing: 6px;
+  color: #4fc3f7;
+  text-shadow: 0 0 14px rgba(79, 195, 247, 0.55);
+}
+
+canvas {
+  background: #1a1a26;
+  border: 2px solid #3a3f4d;
+  border-radius: 6px;
+  box-shadow: 0 0 28px rgba(79, 195, 247, 0.18), 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.controls { margin-top: 14px; }
+
 button {
   background: #4fc3f7;
   color: #0b0b12;
@@ -11,6 +34,14 @@ button {
   font-size: 16px;
   font-weight: bold;
   cursor: pointer;
+  box-shadow: 0 0 12px rgba(79, 195, 247, 0.35);
+  transition: background 0.15s, transform 0.1s;
 }
 button:hover { background: #81d4fa; }
 button:active { transform: scale(0.97); }
+
+.help {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #8a90a0;
+}
