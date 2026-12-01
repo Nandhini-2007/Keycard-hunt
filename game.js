@@ -14,6 +14,7 @@ const TIME_BONUS = 10;
 const MAX_VIOLATIONS = 3;
 
 // ---------- LEVEL DATA ----------
+// zone.on defaults to true. A switch's "links" are zone numbers (0 = first zone).
 const LEVELS = [
   {
     name: "Level 1: Training",
@@ -30,6 +31,7 @@ const LEVELS = [
       { x: 290, y: 60,  w: 220, h: 120 },
       { x: 550, y: 300, w: 220, h: 140 }
     ],
+    switches: [],
     cards: [
       { x: 130, y: 250 },
       { x: 390, y: 330 },
@@ -42,34 +44,37 @@ const LEVELS = [
     time: 60,
     start: { x: 40, y: 400 },
     walls: [
-      // divider 1 (gap y 300-380)
       { x: 200, y: 40,  w: 20, h: 260 },
       { x: 200, y: 380, w: 20, h: 90 },
-      // divider 2 (gap y 140-220)
       { x: 400, y: 40,  w: 20, h: 100 },
       { x: 400, y: 220, w: 20, h: 250 },
-      // divider 3 (gap y 300-380)
       { x: 600, y: 40,  w: 20, h: 260 },
       { x: 600, y: 380, w: 20, h: 90 }
     ],
     zones: [
-      { x: 230, y: 50,  w: 160, h: 80 },
-      { x: 230, y: 410, w: 160, h: 60 },
-      { x: 430, y: 50,  w: 100, h: 70 },
-      { x: 430, y: 400, w: 160, h: 70 },
-      { x: 660, y: 170, w: 90,  h: 70 }
+      { x: 230, y: 50,  w: 160, h: 80 },   // 0
+      { x: 230, y: 410, w: 160, h: 60 },   // 1
+      { x: 430, y: 50,  w: 100, h: 70 },   // 2
+      { x: 430, y: 400, w: 160, h: 70 },   // 3
+      { x: 660, y: 170, w: 90,  h: 70 },   // 4
+      { x: 388, y: 140, w: 44,  h: 80 },   // 5: gate 1 (closed at start)
+      { x: 588, y: 296, w: 44,  h: 84 }    // 6: gate 2 (closed at start)
+    ],
+    switches: [
+      { x: 250, y: 180, w: 22, h: 22, links: [5] },  // opens gate 1
+      { x: 540, y: 250, w: 22, h: 22, links: [6] }   // opens gate 2
     ],
     cards: [
       { x: 90,  y: 120 },
       { x: 300, y: 260 },
-      { x: 480, y: 260 },
+      { x: 480, y: 300 },
       { x: 720, y: 90 }
     ]
   }
 ];
 
 let currentLevel = 0;
-let levelStartScore = 0; // score when the current level began
+let levelStartScore = 0;
 
 // Game state: "playing", "levelclear", "won", "lost"
 let state = "playing";
@@ -90,6 +95,7 @@ const player = { x: 0, y: 0, w: 24, h: 24, speed: 180 };
 // Filled in by loadLevel()
 let walls = [];
 let zones = [];
+let switches = [];
 let cards = [];
 let cardsTotal = 0;
 
@@ -106,7 +112,8 @@ function loadLevel(index) {
   currentLevel = index;
 
   walls = lvl.walls.map((w) => ({ ...w }));
-  zones = lvl.zones.map((z) => ({ ...z }));
+  zones = lvl.zones.map((z) => ({ ...z, on: z.on !== false }));
+  switches = lvl.switches.map((s) => ({ ...s, pressed: false }));
   cards = lvl.cards.map((c) => ({ x: c.x, y: c.y, w: 18, h: 14, collected: false }));
   cardsTotal = cards.length;
 
@@ -119,7 +126,6 @@ function loadLevel(index) {
   popups.length = 0;
 }
 
-// Restart: current level (or the whole game after a final win)
 function resetGame() {
   if (state === "won") {
     currentLevel = 0;
@@ -133,7 +139,6 @@ function resetGame() {
   loadLevel(currentLevel);
 }
 
-// Advance after a level is cleared
 function nextLevel() {
   if (state !== "levelclear") return;
   levelStartScore = score;
@@ -159,12 +164,10 @@ window.addEventListener("keyup", (e) => {
   keys[e.key.toLowerCase()] = false;
 });
 
-// Click the canvas to continue after a level clear
 canvas.addEventListener("click", () => {
   if (state === "levelclear") nextLevel();
 });
 
-// Restart button
 const restartBtn = document.getElementById("restartBtn");
 restartBtn.addEventListener("click", () => {
   resetGame();
@@ -190,11 +193,33 @@ function hitsWall(rect) {
   return false;
 }
 
+// Only zones that are switched on count
 function getZoneAt(rect) {
   for (const z of zones) {
-    if (rectsOverlap(rect, z)) return z;
+    if (z.on && rectsOverlap(rect, z)) return z;
   }
   return null;
+}
+
+// Toggles the zones linked to a switch, once per step-on
+function updateSwitches() {
+  for (const s of switches) {
+    const touching = rectsOverlap(player, s);
+    if (touching && !s.pressed) {
+      let opened = false;
+      for (const idx of s.links) {
+        zones[idx].on = !zones[idx].on;
+        if (!zones[idx].on) opened = true;
+      }
+      addPopup(
+        opened ? "GATE OPEN" : "GATE CLOSED",
+        s.x + s.w / 2,
+        s.y - 8,
+        opened ? "#66ff99" : "#ff8a8a"
+      );
+    }
+    s.pressed = touching;
+  }
 }
 
 function endGame(result, reason) {
@@ -240,6 +265,9 @@ function update(dt) {
   player.y = Math.max(HUD_H, Math.min(PLAY_BOTTOM - player.h, player.y));
   if (hitsWall(player)) player.y = oldY;
 
+  // Switches first, so a gate you just opened is safe right away
+  updateSwitches();
+
   // Zone-entry detection (one penalty per entry)
   const touching = getZoneAt(player) !== null;
   if (touching && !inZone) {
@@ -283,12 +311,11 @@ function update(dt) {
   }
 }
 
-// Hint text: full tutorial on Level 1, a short tip afterwards
 function getHint() {
   if (state !== "playing") return "";
   if (inZone) return "You are in a RESTRICTED zone! Get out now!";
   if (!LEVELS[currentLevel].tutorial) {
-    return "Gaps are tighter and the clock is shorter. Plan your route.";
+    return "Yellow switches open red gates. Step on one again and it closes.";
   }
   if (cardsCollected === 0) return "Move with WASD or arrow keys. Collect the blue keycards.";
   if (cardsCollected === 1) return "Red zones cost points. " + MAX_VIOLATIONS + " violations = mission failed. Walk around them.";
@@ -344,20 +371,53 @@ function drawHintBar() {
 
 function drawZones() {
   for (const z of zones) {
-    ctx.fillStyle = "rgba(255, 60, 60, 0.25)";
+    const on = z.on;
+
+    ctx.fillStyle = on ? "rgba(255, 60, 60, 0.25)" : "rgba(102, 255, 153, 0.08)";
     ctx.fillRect(z.x, z.y, z.w, z.h);
 
-    ctx.strokeStyle = "#ff5252";
+    ctx.strokeStyle = on ? "#ff5252" : "#66ff99";
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
     ctx.strokeRect(z.x, z.y, z.w, z.h);
     ctx.setLineDash([]);
 
-    ctx.fillStyle = "#ff8a8a";
-    ctx.font = "bold 12px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("RESTRICTED", z.x + z.w / 2, z.y + z.h / 2);
+    // label only on zones wide enough to hold it (gates are narrow)
+    if (z.w >= 80) {
+      ctx.fillStyle = on ? "#ff8a8a" : "#9dffbf";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(on ? "RESTRICTED" : "OPEN", z.x + z.w / 2, z.y + z.h / 2);
+    }
+  }
+}
+
+function drawSwitches() {
+  for (const s of switches) {
+    // thin dotted line from the switch to each zone it controls
+    ctx.strokeStyle = "rgba(255, 213, 74, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 5]);
+    for (const idx of s.links) {
+      const z = zones[idx];
+      ctx.beginPath();
+      ctx.moveTo(s.x + s.w / 2, s.y + s.h / 2);
+      ctx.lineTo(z.x + z.w / 2, z.y + z.h / 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // pad
+    ctx.fillStyle = s.pressed ? "#8a6d00" : "#ffd54a";
+    ctx.fillRect(s.x, s.y, s.w, s.h);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(s.x, s.y, s.w, s.h);
+
+    // small lever mark
+    ctx.fillStyle = "#0b0b12";
+    ctx.fillRect(s.x + s.w / 2 - 2, s.y + 4, 4, s.h - 8);
   }
 }
 
@@ -411,7 +471,6 @@ function drawPopups() {
   ctx.globalAlpha = 1;
 }
 
-// Overlay for level clear, final win, and lose
 function drawEndScreen() {
   if (state === "playing") return;
 
@@ -458,6 +517,7 @@ function draw() {
   ctx.fillRect(0, 0, W, H);
 
   drawZones();
+  drawSwitches();
   drawWalls();
   drawCards();
   drawPlayer();
@@ -478,5 +538,6 @@ function loop(timestamp) {
   requestAnimationFrame(loop);
 }
 
+// Start the game with Level 1
 resetGame();
 requestAnimationFrame(loop);
