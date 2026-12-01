@@ -11,6 +11,11 @@ let score = 0;
 let timeLeft = 60;
 let cardsCollected = 0;
 let cardsTotal = 3;
+
+let violations = 0;
+let inZone = false;
+
+
 const player = {
   x: 60,
   y: 250,
@@ -63,6 +68,14 @@ function hitsWall(rect) {
   return false;
 }
 
+// Returns the zone the player is touching, or null
+function getZoneAt(rect) {
+  for (const z of zones) {
+    if (rectsOverlap(rect, z)) return z;
+  }
+  return null;
+}
+
 function update(dt) {
   if (state !== "playing") return;
 
@@ -87,6 +100,13 @@ function update(dt) {
   player.y += dy * player.speed * dt;
   player.y = Math.max(HUD_H, Math.min(H - player.h, player.y));
   if (hitsWall(player)) player.y = oldY;
+
+  const touching = getZoneAt(player) !== null;
+  if (touching && !inZone) {
+    violations++;
+    console.log("Violation! Total:", violations);
+  }
+  inZone = touching;
 }
 
 function drawHUD() {
@@ -109,17 +129,24 @@ function drawHUD() {
   ctx.textAlign = "right";
   ctx.fillStyle = "#4fc3f7";
   ctx.fillText("Keycards: " + cardsCollected + "/" + cardsTotal, W - 15, HUD_H / 2);
+
+  ctx.font = "bold 14px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillStyle = violations > 0 ? "#ff5252" : "#aaaaaa";
+  ctx.fillText("Violations: " + violations, 15, HUD_H + 16);
 }
 
 function drawZones() {
   for (const z of zones) {
     ctx.fillStyle = "rgba(255, 60, 60, 0.25)";
     ctx.fillRect(z.x, z.y, z.w, z.h);
+
     ctx.strokeStyle = "#ff5252";
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
     ctx.strokeRect(z.x, z.y, z.w, z.h);
     ctx.setLineDash([]);
+
     ctx.fillStyle = "#ff8a8a";
     ctx.font = "bold 12px sans-serif";
     ctx.textAlign = "center";
@@ -136,8 +163,18 @@ function drawWalls() {
 }
 
 function drawPlayer() {
-  ctx.fillStyle = "#66ff99";
+  // flash red while inside a restricted zone
+  ctx.fillStyle = inZone ? "#ff3b3b" : "#66ff99";
   ctx.fillRect(player.x, player.y, player.w, player.h);
+}
+
+function drawWarning() {
+  if (!inZone) return;
+  ctx.font = "bold 28px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ff3b3b";
+  ctx.fillText("VIOLATION!", W / 2, HUD_H + 40);
 }
 
 function draw() {
@@ -147,6 +184,7 @@ function draw() {
   drawZones();
   drawWalls();
   drawPlayer();
+  drawWarning();
   drawHUD();
 }
 
