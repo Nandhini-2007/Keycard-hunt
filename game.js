@@ -11,7 +11,6 @@ let score = 0;
 let timeLeft = 60;
 let cardsCollected = 0;
 let cardsTotal = 3;
-
 const player = {
   x: 60,
   y: 250,
@@ -26,6 +25,13 @@ const walls = [
   { x: 400, y: 120, w: 20, h: 260 },
   { x: 600, y: 40, w: 20, h: 180 },
   { x: 600, y: 300, w: 20, h: 200 }
+];
+
+const zones = [
+  { x: 230, y: 60, w: 150, h: 100 },
+  { x: 230, y: 360, w: 150, h: 120 },
+  { x: 440, y: 200, w: 140, h: 120 },
+  { x: 640, y: 80, w: 130, h: 110 }
 ];
 
 const keys = {};
@@ -105,6 +111,23 @@ function drawHUD() {
   ctx.fillText("Keycards: " + cardsCollected + "/" + cardsTotal, W - 15, HUD_H / 2);
 }
 
+function drawZones() {
+  for (const z of zones) {
+    ctx.fillStyle = "rgba(255, 60, 60, 0.25)";
+    ctx.fillRect(z.x, z.y, z.w, z.h);
+    ctx.strokeStyle = "#ff5252";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(z.x, z.y, z.w, z.h);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ff8a8a";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("RESTRICTED", z.x + z.w / 2, z.y + z.h / 2);
+  }
+}
+
 function drawWalls() {
   ctx.fillStyle = "#5c6370";
   for (const wall of walls) {
@@ -116,18 +139,25 @@ function drawPlayer() {
   ctx.fillStyle = "#66ff99";
   ctx.fillRect(player.x, player.y, player.w, player.h);
 }
+
 function draw() {
   ctx.fillStyle = "#1e1e2a";
   ctx.fillRect(0, 0, W, H);
+
+  drawZones();
   drawWalls();
   drawPlayer();
   drawHUD();
 }
+
 function loop(timestamp) {
   const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
   lastTime = timestamp;
+
   update(dt);
   draw();
+
   requestAnimationFrame(loop);
 }
+
 requestAnimationFrame(loop);
