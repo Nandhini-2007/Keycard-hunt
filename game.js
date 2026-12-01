@@ -13,13 +13,19 @@ const VIOLATION_PENALTY = 50;
 const TIME_BONUS = 10;
 const MAX_VIOLATIONS = 3;
 
+// Energy rules (only used on levels with an energy cap)
+const ENERGY_PER_PIXEL = 1;  // energy spent per pixel walked
+const SWITCH_COST = 40;      // energy spent each time a switch is toggled
+
 // ---------- LEVEL DATA ----------
 // zone.on defaults to true. A switch's "links" are zone numbers (0 = first zone).
+// energy: 0 means no energy limit on that level.
 const LEVELS = [
   {
     name: "Level 1: Training",
     tutorial: true,
     time: 75,
+    energy: 0,
     start: { x: 40, y: 250 },
     walls: [
       { x: 260, y: 40,  w: 20, h: 160 },
@@ -42,6 +48,7 @@ const LEVELS = [
     name: "Level 2: Infiltration",
     tutorial: false,
     time: 60,
+    energy: 2200,
     start: { x: 40, y: 400 },
     walls: [
       { x: 200, y: 40,  w: 20, h: 260 },
@@ -61,8 +68,8 @@ const LEVELS = [
       { x: 588, y: 296, w: 44,  h: 84 }    // 6: gate 2 (closed at start)
     ],
     switches: [
-      { x: 250, y: 180, w: 22, h: 22, links: [5] },  // opens gate 1
-      { x: 540, y: 250, w: 22, h: 22, links: [6] }   // opens gate 2
+      { x: 250, y: 180, w: 22, h: 22, links: [5] },
+      { x: 540, y: 250, w: 22, h: 22, links: [6] }
     ],
     cards: [
       { x: 90,  y: 120 },
@@ -85,6 +92,10 @@ let score = 0;
 let timeLeft = LEVELS[0].time;
 let cardsCollected = 0;
 
+// Energy (maxEnergy = 0 means this level has no cap)
+let energy = 0;
+let maxEnergy = 0;
+
 // Violation tracking
 let violations = 0;
 let inZone = false;
@@ -106,6 +117,10 @@ function addPopup(text, x, y, color) {
   popups.push({ text, x, y, color, life: 1.0 });
 }
 
+function hasEnergyCap() {
+  return maxEnergy > 0;
+}
+
 // Copies a level's data into the live game variables
 function loadLevel(index) {
   const lvl = LEVELS[index];
@@ -119,6 +134,9 @@ function loadLevel(index) {
 
   timeLeft = lvl.time;
   cardsCollected = 0;
+
+  maxEnergy = lvl.energy || 0;
+  energy = maxEnergy;
 
   player.x = lvl.start.x;
   player.y = lvl.start.y;
@@ -211,12 +229,14 @@ function updateSwitches() {
         zones[idx].on = !zones[idx].on;
         if (!zones[idx].on) opened = true;
       }
-      addPopup(
-        opened ? "GATE OPEN" : "GATE CLOSED",
-        s.x + s.w / 2,
-        s.y - 8,
-        opened ? "#66ff99" : "#ff8a8a"
-      );
+
+      // toggling a switch costs energy on capped levels
+      let label = opened ? "GATE OPEN" : "GATE CLOSED";
+      if (hasEnergyCap()) {
+        energy = Math.max(0, energy - SWITCH_COST);
+        label += "  -" + SWITCH_COST + " energy";
+      }
+      addPopup(label, s.x + s.w / 2, s.y - 8, opened ? "#66ff99" : "#ff8a8a");
     }
     s.pressed = touching;
   }
@@ -255,6 +275,10 @@ function update(dt) {
     dy *= Math.SQRT1_2;
   }
 
+  // remember where the frame started, to measure distance moved
+  const startX = player.x;
+  const startY = player.y;
+
   const oldX = player.x;
   player.x += dx * player.speed * dt;
   player.x = Math.max(0, Math.min(W - player.w, player.x));
@@ -264,6 +288,12 @@ function update(dt) {
   player.y += dy * player.speed * dt;
   player.y = Math.max(HUD_H, Math.min(PLAY_BOTTOM - player.h, player.y));
   if (hitsWall(player)) player.y = oldY;
+
+  // Energy drain: only the distance actually moved (walls block = no cost)
+  if (hasEnergyCap()) {
+    const moved = Math.hypot(player.x - startX, player.y - startY);
+    energy = Math.max(0, energy - moved * ENERGY_PER_PIXEL);
+  }
 
   // Switches first, so a gate you just opened is safe right away
   updateSwitches();
@@ -287,7 +317,7 @@ function update(dt) {
     }
   }
 
-  // Win check first: next level, or final win
+  // Win check first: grabbing the last card with 0 energy left still counts
   if (cardsCollected === cardsTotal) {
     const bonus = Math.floor(timeLeft) * TIME_BONUS;
     score += bonus;
@@ -305,6 +335,10 @@ function update(dt) {
     endGame("lost", "Security caught you: too many violations.");
     return;
   }
+  if (hasEnergyCap() && energy <= 0) {
+    endGame("lost", "Out of energy.");
+    return;
+  }
   if (timeLeft <= 0) {
     endGame("lost", "Time ran out.");
     return;
@@ -315,7 +349,10 @@ function getHint() {
   if (state !== "playing") return "";
   if (inZone) return "You are in a RESTRICTED zone! Get out now!";
   if (!LEVELS[currentLevel].tutorial) {
-    return "Yellow switches open red gates. Step on one again and it closes.";
+    if (hasEnergyCap() && energy / maxEnergy < 0.25) {
+      return "Energy low! Take the shortest path to the last cards.";
+    }
+    return "Every step and switch costs energy. Plan a route. No backtracking!";
   }
   if (cardsCollected === 0) return "Move with WASD or arrow keys. Collect the blue keycards.";
   if (cardsCollected === 1) return "Red zones cost points. " + MAX_VIOLATIONS + " violations = mission failed. Walk around them.";
@@ -353,6 +390,38 @@ function drawHUD() {
   ctx.fillText(LEVELS[currentLevel].name, W - 15, HUD_H + 16);
 }
 
+// Energy bar, shown only on levels with an energy cap
+function drawEnergyBar() {
+  if (!hasEnergyCap()) return;
+
+  const barW = 220;
+  const barH = 12;
+  const x = W / 2 - barW / 2;
+  const y = HUD_H + 10;
+  const pct = Math.max(0, energy / maxEnergy);
+
+  // frame
+  ctx.fillStyle = "#0b0b12";
+  ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+
+  // fill color changes as energy drops; flashes when very low
+  let color = "#66ff99";
+  if (pct < 0.4) color = "#ffd54a";
+  if (pct < 0.2) color = (Math.floor(animTime * 6) % 2 === 0) ? "#ff5252" : "#ff9a9a";
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, barW * pct, barH);
+
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+
+  ctx.font = "bold 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("ENERGY " + Math.ceil(pct * 100) + "%", W / 2, y + barH / 2 + 1);
+}
+
 function drawHintBar() {
   const text = getHint();
   if (!text) return;
@@ -382,7 +451,6 @@ function drawZones() {
     ctx.strokeRect(z.x, z.y, z.w, z.h);
     ctx.setLineDash([]);
 
-    // label only on zones wide enough to hold it (gates are narrow)
     if (z.w >= 80) {
       ctx.fillStyle = on ? "#ff8a8a" : "#9dffbf";
       ctx.font = "bold 12px sans-serif";
@@ -395,7 +463,6 @@ function drawZones() {
 
 function drawSwitches() {
   for (const s of switches) {
-    // thin dotted line from the switch to each zone it controls
     ctx.strokeStyle = "rgba(255, 213, 74, 0.35)";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 5]);
@@ -408,14 +475,12 @@ function drawSwitches() {
     }
     ctx.setLineDash([]);
 
-    // pad
     ctx.fillStyle = s.pressed ? "#8a6d00" : "#ffd54a";
     ctx.fillRect(s.x, s.y, s.w, s.h);
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2;
     ctx.strokeRect(s.x, s.y, s.w, s.h);
 
-    // small lever mark
     ctx.fillStyle = "#0b0b12";
     ctx.fillRect(s.x + s.w / 2 - 2, s.y + 4, 4, s.h - 8);
   }
@@ -456,7 +521,7 @@ function drawWarning() {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#ff3b3b";
-  ctx.fillText("VIOLATION!", W / 2, HUD_H + 40);
+  ctx.fillText("VIOLATION!", W / 2, HUD_H + 50);
 }
 
 function drawPopups() {
@@ -525,6 +590,7 @@ function draw() {
   drawWarning();
   drawHintBar();
   drawHUD();
+  drawEnergyBar();
   drawEndScreen();
 }
 
