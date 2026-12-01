@@ -10,11 +10,9 @@ let state = "playing";
 let score = 0;
 let timeLeft = 60;
 let cardsCollected = 0;
-let cardsTotal = 3;
 
 let violations = 0;
 let inZone = false;
-
 
 const player = {
   x: 60,
@@ -39,6 +37,13 @@ const zones = [
   { x: 640, y: 80, w: 130, h: 110 }
 ];
 
+const cards = [
+  { x: 300, y: 250, w: 18, h: 14, collected: false },  // safe, in the middle gap
+  { x: 500, y: 430, w: 18, h: 14, collected: false },  // safe, bottom corridor
+  { x: 700, y: 130, w: 18, h: 14, collected: false }   // risky, inside a restricted zone
+];
+const cardsTotal = cards.length;
+
 const keys = {};
 window.addEventListener("keydown", (e) => {
   keys[e.key.toLowerCase()] = true;
@@ -51,6 +56,7 @@ window.addEventListener("keyup", (e) => {
 });
 
 let lastTime = 0;
+let animTime = 0; // used for the card bobbing animation
 
 function rectsOverlap(a, b) {
   return (
@@ -68,7 +74,6 @@ function hitsWall(rect) {
   return false;
 }
 
-// Returns the zone the player is touching, or null
 function getZoneAt(rect) {
   for (const z of zones) {
     if (rectsOverlap(rect, z)) return z;
@@ -77,6 +82,7 @@ function getZoneAt(rect) {
 }
 
 function update(dt) {
+  animTime += dt;
   if (state !== "playing") return;
 
   let dx = 0;
@@ -107,6 +113,15 @@ function update(dt) {
     console.log("Violation! Total:", violations);
   }
   inZone = touching;
+
+
+  for (const c of cards) {
+    if (!c.collected && rectsOverlap(player, c)) {
+      c.collected = true;
+      cardsCollected++;
+      console.log("Keycard collected:", cardsCollected + "/" + cardsTotal);
+    }
+  }
 }
 
 function drawHUD() {
@@ -151,7 +166,7 @@ function drawZones() {
     ctx.font = "bold 12px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("RESTRICTED", z.x + z.w / 2, z.y + z.h / 2);
+    ctx.fillText("RESTRICTED", z.x + z.w / 2, z.y + z.h / 2 + 24);
   }
 }
 
@@ -162,8 +177,24 @@ function drawWalls() {
   }
 }
 
+function drawCards() {
+  for (const c of cards) {
+    if (c.collected) continue;
+    const bob = Math.sin(animTime * 4 + c.x) * 3; // gentle up/down motion
+
+    ctx.fillStyle = "#4fc3f7";
+    ctx.fillRect(c.x, c.y + bob, c.w, c.h);
+
+    ctx.fillStyle = "#0b3d52";
+    ctx.fillRect(c.x, c.y + bob + 3, c.w, 3);
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(c.x, c.y + bob, c.w, c.h);
+  }
+}
+
 function drawPlayer() {
-  // flash red while inside a restricted zone
   ctx.fillStyle = inZone ? "#ff3b3b" : "#66ff99";
   ctx.fillRect(player.x, player.y, player.w, player.h);
 }
@@ -183,6 +214,7 @@ function draw() {
 
   drawZones();
   drawWalls();
+  drawCards();
   drawPlayer();
   drawWarning();
   drawHUD();
