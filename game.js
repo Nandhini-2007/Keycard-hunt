@@ -5,12 +5,15 @@ const W = canvas.width;
 const H = canvas.height;
 const HUD_H = 40;
 
-// Scoring rules
+// Scoring and rules
 const CARD_POINTS = 100;
 const VIOLATION_PENALTY = 50;
+const TIME_BONUS = 10;       // points per second left on win
+const MAX_VIOLATIONS = 3;    // reach this many and you lose
 
 // Game state: "playing", "won", "lost"
 let state = "playing";
+let endReason = "";
 
 // HUD values
 let score = 0;
@@ -55,7 +58,7 @@ const cards = [
 ];
 const cardsTotal = cards.length;
 
-// Floating text popups ("+100", "-50")
+// Floating text popups
 const popups = [];
 
 function addPopup(text, x, y, color) {
@@ -100,10 +103,17 @@ function getZoneAt(rect) {
   return null;
 }
 
+// Ends the game with a result and a reason message
+function endGame(result, reason) {
+  state = result;
+  endReason = reason;
+  inZone = false; // stop the red flash and warning text
+}
+
 function update(dt) {
   animTime += dt;
 
-  // popups keep animating even if the game is not "playing"
+  // popups keep animating even after the game ends
   for (const p of popups) {
     p.y -= 40 * dt;
     p.life -= dt;
@@ -114,7 +124,7 @@ function update(dt) {
 
   if (state !== "playing") return;
 
-  // Countdown timer (stops at 0; Phase 10 will turn this into "lost")
+  // Countdown timer
   timeLeft = Math.max(0, timeLeft - dt);
 
   let dx = 0;
@@ -157,6 +167,24 @@ function update(dt) {
       addPopup("+" + CARD_POINTS, c.x, c.y - 6, "#ffd54a");
     }
   }
+
+  // Win check comes first, so grabbing the last card always counts
+  if (cardsCollected === cardsTotal) {
+    const bonus = Math.floor(timeLeft) * TIME_BONUS;
+    score += bonus;
+    endGame("won", "All keycards collected! Time bonus: +" + bonus);
+    return;
+  }
+
+  // Lose checks
+  if (violations >= MAX_VIOLATIONS) {
+    endGame("lost", "Security caught you: too many violations.");
+    return;
+  }
+  if (timeLeft <= 0) {
+    endGame("lost", "Time ran out.");
+    return;
+  }
 }
 
 function drawHUD() {
@@ -183,7 +211,7 @@ function drawHUD() {
   ctx.font = "bold 14px sans-serif";
   ctx.textAlign = "left";
   ctx.fillStyle = violations > 0 ? "#ff5252" : "#aaaaaa";
-  ctx.fillText("Violations: " + violations, 15, HUD_H + 16);
+  ctx.fillText("Violations: " + violations + "/" + MAX_VIOLATIONS, 15, HUD_H + 16);
 }
 
 function drawZones() {
@@ -235,7 +263,7 @@ function drawPlayer() {
 }
 
 function drawWarning() {
-  if (!inZone) return;
+  if (!inZone || state !== "playing") return;
   ctx.font = "bold 28px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -255,6 +283,35 @@ function drawPopups() {
   ctx.globalAlpha = 1;
 }
 
+// Win/lose overlay
+function drawEndScreen() {
+  if (state === "playing") return;
+  const won = state === "won";
+
+  // dim the whole scene
+  ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.font = "bold 56px sans-serif";
+  ctx.fillStyle = won ? "#66ff99" : "#ff5252";
+  ctx.fillText(won ? "MISSION COMPLETE" : "MISSION FAILED", W / 2, H / 2 - 60);
+
+  ctx.font = "20px sans-serif";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(endReason, W / 2, H / 2);
+
+  ctx.font = "bold 28px sans-serif";
+  ctx.fillStyle = "#ffd54a";
+  ctx.fillText("Final Score: " + score, W / 2, H / 2 + 50);
+
+  ctx.font = "16px sans-serif";
+  ctx.fillStyle = "#aaaaaa";
+  ctx.fillText("Refresh the page to play again (restart button comes next phase)", W / 2, H / 2 + 100);
+}
+
 function draw() {
   ctx.fillStyle = "#1e1e2a";
   ctx.fillRect(0, 0, W, H);
@@ -266,6 +323,7 @@ function draw() {
   drawPopups();
   drawWarning();
   drawHUD();
+  drawEndScreen();
 }
 
 function loop(timestamp) {
