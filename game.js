@@ -8,7 +8,6 @@ const HINT_H = 30;
 const PLAY_BOTTOM = H - HINT_H;
 const FONT = "'Segoe UI', Arial, sans-serif";
 
-// ---------- BALANCE SETTINGS (tweak these!) ----------
 const CARD_POINTS = 100;
 const VIOLATION_PENALTY = 50;
 const TIME_BONUS = 5;        // points per second left on clear
@@ -16,11 +15,9 @@ const STEALTH_BONUS = 150;   // bonus for a level with zero violations
 const ZONE_FORGIVE = 4;      // pixels of forgiveness when grazing a zone
 const LOW_ENERGY = 0.2;      // below this fraction: beep + warning hint
 
-// Energy rules (only used on levels with an energy cap)
 const ENERGY_PER_PIXEL = 1;
 const SWITCH_COST = 40;
 
-// ---------- SOUND (Web Audio, no files needed) ----------
 let audioCtx = null;
 let master = null;
 let muted = false;
@@ -162,6 +159,7 @@ const LEVELS = [
 
 let currentLevel = 0;
 let levelStartScore = 0;
+let unlockedLevel = 0; // highest level index the player may enter
 
 // Game state: "menu", "playing", "levelclear", "won", "lost"
 let state = "menu";
@@ -328,9 +326,14 @@ function nextLevel() {
   sfx.restart();
 }
 
-// Jump straight to any level (score starts fresh)
+// Jump to a level, but only if it is unlocked
 function goToLevel(i) {
   if (i < 0 || i >= LEVELS.length) return;
+  if (i > unlockedLevel) {
+    addPopup("Clear Level " + i + " first!", W / 2, HUD_H + 70, "#ff8a8a");
+    sfx.violation();
+    return;
+  }
   state = "playing";
   endReason = "";
   score = 0;
@@ -339,6 +342,14 @@ function goToLevel(i) {
   inZone = false;
   loadLevel(i);
   sfx.restart();
+}
+
+// Updates the Level 2 button label and look
+function updateLevelButtons() {
+  const btn = document.getElementById("lvl2Btn");
+  const open = unlockedLevel >= 1;
+  btn.textContent = open ? "Level 2 (2)" : "Level 2 (locked)";
+  btn.style.opacity = open ? "1" : "0.45";
 }
 
 // Leaves the start screen and begins Level 1
@@ -521,7 +532,6 @@ function update(dt) {
 
   timeLeft = Math.max(0, timeLeft - dt);
 
-  // countdown tick: once per second during the last 10 seconds
   const sec = Math.ceil(timeLeft);
   if (sec !== lastSecond) {
     if (sec <= 10 && sec > 0) sfx.tick();
@@ -565,13 +575,11 @@ function update(dt) {
 
   updateSwitches();
 
-  // low-energy warning beep (once per level attempt)
   if (hasEnergyCap() && !lowEnergyWarned && energy / maxEnergy < LOW_ENERGY) {
     lowEnergyWarned = true;
     sfx.lowEnergy();
   }
 
-  // Zone-entry detection (one penalty per entry)
   const touching = getZoneAt(player) !== null;
   if (touching && !inZone) {
     violations++;
@@ -584,7 +592,6 @@ function update(dt) {
   }
   inZone = touching;
 
-  // Keycard pickup
   for (const c of cards) {
     if (!c.collected && rectsOverlap(player, c)) {
       c.collected = true;
@@ -596,7 +603,6 @@ function update(dt) {
     }
   }
 
-  // Win check first
   if (cardsCollected === cardsTotal) {
     const timeBonus = Math.floor(timeLeft) * TIME_BONUS;
     const stealth = violations === 0 ? STEALTH_BONUS : 0;
@@ -604,6 +610,8 @@ function update(dt) {
     let msg = "Time bonus: +" + timeBonus;
     if (stealth > 0) msg += "   Stealth bonus: +" + stealth;
     if (currentLevel < LEVELS.length - 1) {
+      unlockedLevel = Math.max(unlockedLevel, currentLevel + 1);
+      updateLevelButtons();
       endGame("levelclear", msg);
     } else {
       endGame("won", msg);
@@ -639,8 +647,6 @@ function getHint() {
   if (cardsCollected === 1) return "Red zones cost points. " + maxViolations + " violations = mission failed. Walk around them.";
   return "Last card! Finish with no violations for a stealth bonus.";
 }
-
-// ---------- DRAW FUNCTIONS ----------
 function drawHUD() {
   const g = ctx.createLinearGradient(0, 0, 0, HUD_H);
   g.addColorStop(0, "#14141f");
@@ -1056,6 +1062,8 @@ function loop(timestamp) {
   requestAnimationFrame(loop);
 }
 
+// Load Level 1, lock Level 2, then show the start screen first
+updateLevelButtons();
 resetGame();
 state = "menu";
 requestAnimationFrame(loop);
