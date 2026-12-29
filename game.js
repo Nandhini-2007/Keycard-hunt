@@ -889,7 +889,7 @@ function checkCameraDetection() {
 
 function checkRestrictedZones() {
   for (const zone of facility.restrictedZones) {
-    if (zone.disabled) continue;
+    if (zone.disabled || zone.label === "RESTRICTED: SERVER") continue;
     if (circleIntersectsRect(player.x, player.y, player.radius, zone)) {
       triggerLose("You entered a restricted zone and triggered the facility alarm!");
       return;
