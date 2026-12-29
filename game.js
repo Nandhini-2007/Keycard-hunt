@@ -27,6 +27,7 @@ let lastTime = 0;
 let alarmActive = false;
 let detectedByCamera = false;
 let resources = 0;
+let score = 0;
 
 const keys = {};
 
@@ -59,6 +60,7 @@ function resetPlayer() {
 function resetFacility() {
   alarmActive = false;
   detectedByCamera = false;
+  score = 0;
 
   if (currentLevel === 1) {
     // Level 1: Guided starter stage with 1 slow camera and easily accessible keycards
@@ -578,6 +580,7 @@ function checkSwitches() {
         resources -= 1;
       }
       sw.activated = true;
+      score += 150;
       const door = facility.doors.find((d) => d.label === sw.targetDoor);
       if (door) door.locked = false;
 
@@ -597,10 +600,14 @@ function checkWinCondition() {
       localStorage.setItem("keycardHunt_unlockedLevel", String(unlockedLevel));
     }
 
+    const stealthBonus = alarmActive ? 0 : 500;
+    const resourceBonus = resources * 100;
+    const finalScore = score + stealthBonus + resourceBonus;
+
     const total = facility.keycards.length;
-    const status = alarmActive ? "Alarm Triggered" : "Undetected";
+    const status = alarmActive ? "Alarm Triggered" : "Undetected (+500)";
     completeTitle.textContent = `LEVEL 0${currentLevel} COMPLETE`;
-    completeStats.textContent = `Keycards: ${total}/${total} • Status: ${status}`;
+    completeStats.textContent = `Keycards: ${total}/${total} • Status: ${status} • Score: ${finalScore}`;
     nextLevelBtn.classList.toggle("hidden", currentLevel >= 3);
     showScreen("completed");
   }
@@ -761,6 +768,7 @@ function checkKeycardCollection() {
     const cardRect = { x: card.x - 11, y: card.y - 7, w: 22, h: 14 };
     if (circleIntersectsRect(player.x, player.y, player.radius, cardRect)) {
       card.collected = true;
+      score += 250;
 
       if (card.id === "cyan") {
         const serverDoor = facility.doors.find((d) => d.label === "SERVER");
@@ -885,7 +893,7 @@ function gameLoop(time = 0) {
     ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}${resourceText}${stealthStatus}`,
+      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}${resourceText}   |   SCORE: ${score}${stealthStatus}`,
       30,
       42
     );
