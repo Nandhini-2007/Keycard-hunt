@@ -189,10 +189,22 @@ body {
   transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
 }
 
-.level-btn:hover {
+.level-btn:hover:not(:disabled) {
   background: rgba(30, 41, 59, 0.95);
   border-color: #34d399;
   transform: translateY(-1px);
+}
+
+.level-btn:disabled,
+.level-btn.locked-level {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: #1e293b;
+}
+
+.level-btn.locked-level .level-num,
+.level-btn.locked-level .level-diff {
+  color: #64748b;
 }
 
 .level-num {

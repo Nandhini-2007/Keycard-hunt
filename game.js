@@ -20,8 +20,9 @@ const completeMenuBtn = document.getElementById("completeMenuBtn");
 const levelButtons = document.querySelectorAll(".level-btn");
 
 const GRID_SIZE = 40;
-let gameState = "menu"; // "menu" | "playing"
+let gameState = "menu"; // "menu" | "playing" | "completed"
 let currentLevel = 1;
+let unlockedLevel = Number(localStorage.getItem("keycardHunt_unlockedLevel")) || 1;
 let lastTime = 0;
 let alarmActive = false;
 let detectedByCamera = false;
@@ -166,6 +167,7 @@ function showScreen(screen) {
   } else if (screen === "instructions") {
     instructionsPanel.classList.remove("hidden");
   } else if (screen === "levels") {
+    updateLevelButtons();
     levelSelectPanel.classList.remove("hidden");
   } else if (screen === "completed") {
     levelCompletePanel.classList.remove("hidden");
@@ -176,7 +178,25 @@ function showScreen(screen) {
   }
 }
 
+function updateLevelButtons() {
+  levelButtons.forEach((btn) => {
+    const level = Number(btn.dataset.level) || 1;
+    const isLocked = level > unlockedLevel;
+    btn.disabled = isLocked;
+    btn.classList.toggle("locked-level", isLocked);
+
+    const diffEl = btn.querySelector(".level-diff");
+    if (diffEl) {
+      if (!btn.dataset.origDiff) {
+        btn.dataset.origDiff = diffEl.textContent;
+      }
+      diffEl.textContent = isLocked ? "LOCKED" : btn.dataset.origDiff;
+    }
+  });
+}
+
 function startGame(level = 1) {
+  if (level > unlockedLevel) return;
   currentLevel = level;
   resetPlayer();
   resetFacility();
@@ -438,6 +458,11 @@ function checkWinCondition() {
   if (!allCollected) return;
 
   if (circleIntersectsRect(player.x, player.y, player.radius, facility.exitZone)) {
+    if (currentLevel >= unlockedLevel && currentLevel < 3) {
+      unlockedLevel = currentLevel + 1;
+      localStorage.setItem("keycardHunt_unlockedLevel", String(unlockedLevel));
+    }
+
     const total = facility.keycards.length;
     const status = alarmActive ? "Alarm Triggered" : "Undetected";
     completeTitle.textContent = `LEVEL 0${currentLevel} COMPLETE`;
