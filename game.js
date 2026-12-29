@@ -101,10 +101,10 @@ const facility = {
     { x: 660, y: 360, w: 20, h: 220 }
   ],
   doors: [
-    { x: 120, y: 344, w: 60, h: 12, locked: false, label: "LOBBY" },
-    { x: 220, y: 244, w: 60, h: 12, locked: true, label: "SERVER" },
-    { x: 680, y: 244, w: 60, h: 12, locked: false, label: "OFFICE" },
-    { x: 780, y: 344, w: 60, h: 12, locked: true, label: "VAULT" }
+    { x: 120, y: 344, w: 60, h: 12, locked: false, label: "LOBBY", requiredCard: null },
+    { x: 220, y: 244, w: 60, h: 12, locked: true, label: "SERVER", requiredCard: "LVL-1" },
+    { x: 680, y: 244, w: 60, h: 12, locked: false, label: "OFFICE", requiredCard: null },
+    { x: 780, y: 344, w: 60, h: 12, locked: true, label: "VAULT", requiredCard: "LVL-2" }
   ],
   keycards: [
     { id: "cyan", label: "LVL-1", x: 760, y: 120, color: "#38bdf8", collected: false },
@@ -276,6 +276,13 @@ function drawFacility(time) {
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 1;
     ctx.strokeRect(door.x, door.y, door.w, door.h);
+
+    ctx.fillStyle = door.locked ? "#fca5a5" : "#bae6fd";
+    ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "center";
+    const doorText = door.locked && door.requiredCard ? `LOCKED (${door.requiredCard})` : "OPEN";
+    ctx.fillText(doorText, door.x + door.w / 2, door.y - 4);
+    ctx.textAlign = "left";
   });
 
   // Walls
