@@ -38,6 +38,87 @@ let resources = 0;
 let score = 0;
 let elapsedTime = 0;
 
+// Web Audio API Synthesizer for BGM & SFX
+let audioCtx = null;
+let bgmInterval = null;
+
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) {
+      audioCtx = new AudioContext();
+    }
+  }
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume();
+  }
+}
+
+function playTone(freq, duration, type = "sine", volume = 0.12, delay = 0) {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  const startTime = audioCtx.currentTime + delay;
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, startTime);
+
+  gain.gain.setValueAtTime(0.001, startTime);
+  gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(startTime);
+  osc.stop(startTime + duration + 0.02);
+}
+
+function playKeycardSFX() {
+  playTone(587.33, 0.12, "triangle", 0.15, 0);
+  playTone(880, 0.2, "triangle", 0.15, 0.08);
+}
+
+function playSwitchSFX() {
+  playTone(320, 0.08, "square", 0.08, 0);
+  playTone(480, 0.12, "triangle", 0.1, 0.06);
+}
+
+function playDoorSFX() {
+  playTone(220, 0.14, "sine", 0.12, 0);
+  playTone(330, 0.18, "sine", 0.1, 0.09);
+}
+
+function playAlarmSFX() {
+  playTone(680, 0.18, "sawtooth", 0.12, 0);
+  playTone(440, 0.18, "sawtooth", 0.12, 0.18);
+  playTone(680, 0.22, "sawtooth", 0.12, 0.36);
+}
+
+function playWinSFX() {
+  playTone(523.25, 0.15, "triangle", 0.14, 0);
+  playTone(659.25, 0.15, "triangle", 0.14, 0.1);
+  playTone(783.99, 0.15, "triangle", 0.14, 0.2);
+  playTone(1046.5, 0.35, "triangle", 0.16, 0.3);
+}
+
+function startBGM() {
+  if (bgmInterval || !audioCtx) return;
+  const bassNotes = [110, 110, 130.81, 98];
+  let step = 0;
+  bgmInterval = setInterval(() => {
+    if (gameState !== "playing") return;
+    playTone(bassNotes[step % bassNotes.length], 0.35, "sine", 0.05);
+    step++;
+  }, 450);
+}
+
+function stopBGM() {
+  if (bgmInterval) {
+    clearInterval(bgmInterval);
+    bgmInterval = null;
+  }
+}
+
 const keys = {};
 
 const player = {
@@ -254,15 +335,20 @@ function showScreen(screen) {
   } else if (screen === "paused") {
     pausePanel.classList.remove("hidden");
     gameState = "paused";
+    stopBGM();
   } else if (screen === "lost") {
     gameOverPanel.classList.remove("hidden");
     gameState = "lost";
+    stopBGM();
   } else if (screen === "completed") {
     levelCompletePanel.classList.remove("hidden");
     gameState = "completed";
+    stopBGM();
   } else if (screen === "playing") {
     inGameMenuBtn.classList.remove("hidden");
     gameState = "playing";
+    initAudio();
+    startBGM();
   }
 }
 
@@ -608,8 +694,12 @@ function checkSwitches() {
       }
       sw.activated = true;
       score += 150;
+      playSwitchSFX();
       const door = facility.doors.find((d) => d.label === sw.targetDoor);
-      if (door) door.locked = false;
+      if (door && door.locked) {
+        door.locked = false;
+        playDoorSFX();
+      }
 
       const zone = facility.restrictedZones.find((z) => z.label === sw.targetZone);
       if (zone) zone.disabled = true;
@@ -636,6 +726,7 @@ function checkWinCondition() {
     completeTitle.textContent = `LEVEL 0${currentLevel} COMPLETE`;
     completeStats.textContent = `Keycards: ${total}/${total} • Status: ${status} • Score: ${finalScore}`;
     nextLevelBtn.classList.toggle("hidden", currentLevel >= 3);
+    playWinSFX();
     showScreen("completed");
   }
 }
@@ -667,6 +758,7 @@ function isPlayerInCameraVision(cam) {
 function triggerLose(reason) {
   alarmActive = true;
   loseReason.textContent = reason;
+  playAlarmSFX();
   showScreen("lost");
 }
 
@@ -802,13 +894,20 @@ function checkKeycardCollection() {
     if (circleIntersectsRect(player.x, player.y, player.radius, cardRect)) {
       card.collected = true;
       score += 250;
+      playKeycardSFX();
 
       if (card.id === "cyan") {
         const serverDoor = facility.doors.find((d) => d.label === "SERVER");
-        if (serverDoor) serverDoor.locked = false;
+        if (serverDoor && serverDoor.locked) {
+          serverDoor.locked = false;
+          playDoorSFX();
+        }
       } else if (card.id === "amber") {
         const vaultDoor = facility.doors.find((d) => d.label === "VAULT");
-        if (vaultDoor) vaultDoor.locked = false;
+        if (vaultDoor && vaultDoor.locked) {
+          vaultDoor.locked = false;
+          playDoorSFX();
+        }
       }
     }
   });
