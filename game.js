@@ -28,6 +28,7 @@ let alarmActive = false;
 let detectedByCamera = false;
 let resources = 0;
 let score = 0;
+let elapsedTime = 0;
 
 const keys = {};
 
@@ -61,6 +62,7 @@ function resetFacility() {
   alarmActive = false;
   detectedByCamera = false;
   score = 0;
+  elapsedTime = 0;
 
   if (currentLevel === 1) {
     // Level 1: Guided starter stage with 1 slow camera and easily accessible keycards
@@ -854,6 +856,74 @@ function drawLevel1Guide() {
   ctx.textAlign = "left";
 }
 
+function formatTime(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function drawHUD() {
+  const collectedCount = facility.keycards.filter((c) => c.collected).length;
+  const totalCount = facility.keycards.length;
+  const allCollected = collectedCount === totalCount;
+  const objectiveText = allCollected
+    ? "Extract at SAFE / EXIT"
+    : `Collect keycards (${totalCount - collectedCount} left)`;
+
+  // Top HUD bar
+  ctx.fillStyle = "rgba(8, 12, 20, 0.88)";
+  ctx.fillRect(0, 0, canvas.width, 44);
+  ctx.strokeStyle = alarmActive ? "rgba(239, 68, 68, 0.55)" : "rgba(52, 211, 153, 0.3)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, 44);
+  ctx.lineTo(canvas.width, 44);
+  ctx.stroke();
+
+  ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = "left";
+
+  // Level
+  ctx.fillStyle = "#34d399";
+  ctx.fillText(`LVL 0${currentLevel}`, 18, 27);
+
+  // Timer
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("TIME", 90, 27);
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(formatTime(elapsedTime), 130, 27);
+
+  // Keycards
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("KEYCARDS", 195, 27);
+  ctx.fillStyle = allCollected ? "#34d399" : "#38bdf8";
+  ctx.fillText(`${collectedCount}/${totalCount}`, 268, 27);
+
+  // Resources
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("RES", 322, 27);
+  ctx.fillStyle = currentLevel >= 2 ? "#fbbf24" : "#64748b";
+  ctx.fillText(currentLevel >= 2 ? `${resources}` : "—", 354, 27);
+
+  // Score
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("SCORE", 400, 27);
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(`${score}`, 450, 27);
+
+  // Objective
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("OBJ:", 520, 27);
+  ctx.fillStyle = allCollected ? "#34d399" : "#e2e8f0";
+  ctx.fillText(objectiveText, 554, 27);
+
+  // Stealth badge
+  if (player.isHidden) {
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText("HIDDEN", 770, 27);
+  }
+}
+
 function gameLoop(time = 0) {
   const dt = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
@@ -861,6 +931,7 @@ function gameLoop(time = 0) {
   drawStealthBackground();
 
   if (gameState === "playing") {
+    elapsedTime += dt;
     updatePlayer(dt);
     updateCameras(time);
     updatePatrols(dt);
@@ -875,28 +946,17 @@ function gameLoop(time = 0) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.fillStyle = "#f87171";
-      ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = "right";
       ctx.fillText(
-        detectedByCamera ? "DETECTED BY CAMERA — ALARM!" : "ALARM TRIGGERED — CAMERAS LOCKED ON",
-        canvas.width - 30,
-        42
+        detectedByCamera ? "DETECTED — ALARM!" : "ALARM TRIGGERED!",
+        canvas.width - 96,
+        27
       );
       ctx.textAlign = "left";
     }
 
-    const collectedCount = facility.keycards.filter((c) => c.collected).length;
-    const totalCount = facility.keycards.length;
-    const resourceText = currentLevel >= 2 ? `   |   RESOURCES: ${resources}` : "";
-    const stealthStatus = player.isHidden ? "   |   STEALTH: HIDDEN" : "";
-
-    ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
-    ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(
-      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}${resourceText}   |   SCORE: ${score}${stealthStatus}`,
-      30,
-      42
-    );
+    drawHUD();
 
     if (currentLevel === 1) {
       drawLevel1Guide();
