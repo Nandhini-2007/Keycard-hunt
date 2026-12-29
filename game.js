@@ -18,6 +18,7 @@ let gameState = "menu"; // "menu" | "playing"
 let currentLevel = 1;
 let lastTime = 0;
 let alarmActive = false;
+let detectedByCamera = false;
 
 const keys = {};
 
@@ -47,6 +48,7 @@ function resetPlayer() {
 
 function resetFacility() {
   alarmActive = false;
+  detectedByCamera = false;
   facility.keycards.forEach((card) => {
     card.collected = false;
   });
@@ -357,6 +359,32 @@ function updatePlayer(dt) {
 
   checkKeycardCollection();
   checkRestrictedZones();
+  checkCameraDetection();
+}
+
+function isPlayerInCameraVision(cam) {
+  const dx = player.x - cam.x;
+  const dy = player.y - cam.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > cam.range + player.radius) return false;
+
+  const angleToPlayer = Math.atan2(dy, dx);
+  let diff = angleToPlayer - cam.angle;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+
+  return Math.abs(diff) <= cam.fov / 2;
+}
+
+function checkCameraDetection() {
+  detectedByCamera = false;
+  for (const cam of facility.cameras) {
+    if (isPlayerInCameraVision(cam)) {
+      detectedByCamera = true;
+      alarmActive = true;
+      return;
+    }
+  }
 }
 
 function checkRestrictedZones() {
@@ -498,7 +526,11 @@ function gameLoop(time = 0) {
       ctx.fillStyle = "#f87171";
       ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = "right";
-      ctx.fillText("ALARM TRIGGERED — CAMERAS LOCKED ON", canvas.width - 30, 42);
+      ctx.fillText(
+        detectedByCamera ? "DETECTED BY CAMERA — ALARM!" : "ALARM TRIGGERED — CAMERAS LOCKED ON",
+        canvas.width - 30,
+        42
+      );
       ctx.textAlign = "left";
     }
 
