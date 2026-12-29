@@ -44,6 +44,15 @@ function resetPlayer() {
   player.isMoving = false;
 }
 
+function resetFacility() {
+  facility.keycards.forEach((card) => {
+    card.collected = false;
+  });
+  facility.doors.forEach((door) => {
+    door.locked = door.label === "SERVER" || door.label === "VAULT";
+  });
+}
+
 // Single-screen 2D security facility (960x600)
 const facility = {
   rooms: [
@@ -121,6 +130,7 @@ function showScreen(screen) {
 function startGame(level = 1) {
   currentLevel = level;
   resetPlayer();
+  resetFacility();
   showScreen("playing");
 }
 
@@ -337,6 +347,27 @@ function updatePlayer(dt) {
   } else {
     player.vy = 0;
   }
+
+  checkKeycardCollection();
+}
+
+function checkKeycardCollection() {
+  facility.keycards.forEach((card) => {
+    if (card.collected) return;
+
+    const cardRect = { x: card.x - 11, y: card.y - 7, w: 22, h: 14 };
+    if (circleIntersectsRect(player.x, player.y, player.radius, cardRect)) {
+      card.collected = true;
+
+      if (card.id === "cyan") {
+        const serverDoor = facility.doors.find((d) => d.label === "SERVER");
+        if (serverDoor) serverDoor.locked = false;
+      } else if (card.id === "amber") {
+        const vaultDoor = facility.doors.find((d) => d.label === "VAULT");
+        if (vaultDoor) vaultDoor.locked = false;
+      }
+    }
+  });
 }
 
 function drawPlayer() {
@@ -395,9 +426,16 @@ function gameLoop(time = 0) {
     drawFacility(time);
     drawPlayer();
 
+    const collectedCount = facility.keycards.filter((c) => c.collected).length;
+    const totalCount = facility.keycards.length;
+
     ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`MISSION ACTIVE — LEVEL 0${currentLevel}`, 30, 42);
+    ctx.fillText(
+      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}`,
+      30,
+      42
+    );
   }
 
   requestAnimationFrame(gameLoop);
