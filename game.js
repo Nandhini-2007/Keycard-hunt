@@ -69,8 +69,9 @@ function resetFacility() {
       { id: "amber", label: "LVL-2", x: 160, y: 150, color: "#fbbf24", collected: false },
       { id: "emerald", label: "MASTER", x: 760, y: 450, color: "#34d399", collected: false }
     ];
+    facility.switches = [];
   } else {
-    // Levels 2 & 3: Full camera coverage and deeper keycard placements
+    // Levels 2 & 3: Full camera coverage, deeper keycards, and interactive switches
     facility.cameras = [
       { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
       { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
@@ -81,7 +82,15 @@ function resetFacility() {
       { id: "amber", label: "LVL-2", x: 160, y: 130, color: "#fbbf24", collected: false },
       { id: "emerald", label: "MASTER", x: 800, y: 470, color: "#34d399", collected: false }
     ];
+    facility.switches = [
+      { id: "sw1", label: "SW-1", x: 840, y: 80, r: 14, activated: false, targetDoor: "SERVER", targetZone: "RESTRICTED: SERVER" },
+      { id: "sw2", label: "SW-2", x: 70, y: 180, r: 14, activated: false, targetDoor: "VAULT", targetZone: "RESTRICTED: VAULT" }
+    ];
   }
+
+  facility.restrictedZones.forEach((zone) => {
+    zone.disabled = false;
+  });
 
   facility.doors.forEach((door) => {
     door.locked = door.label === "SERVER" || door.label === "VAULT";
@@ -278,6 +287,17 @@ function drawFacility(time) {
 
   // Restricted zones
   facility.restrictedZones.forEach((zone) => {
+    if (zone.disabled) {
+      ctx.fillStyle = "rgba(16, 185, 129, 0.05)";
+      ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+      ctx.strokeStyle = "rgba(52, 211, 153, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 6]);
+      ctx.strokeRect(zone.x, zone.y, zone.w, zone.h);
+      ctx.setLineDash([]);
+      return;
+    }
+
     ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
     ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
 
@@ -347,6 +367,30 @@ function drawFacility(time) {
     ctx.strokeStyle = "#334155";
     ctx.lineWidth = 1;
     ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
+  });
+
+  // Environmental switches
+  (facility.switches || []).forEach((sw) => {
+    ctx.save();
+    ctx.fillStyle = sw.activated ? "#10b981" : "#f59e0b";
+    ctx.shadowColor = sw.activated ? "#34d399" : "#fbbf24";
+    ctx.shadowBlur = sw.activated ? 10 : 6;
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = sw.activated ? "#34d399" : "#fbbf24";
+    ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText(sw.activated ? `${sw.label} ON` : sw.label, sw.x, sw.y - sw.r - 5);
+    ctx.textAlign = "left";
   });
 
   // Keycard locations
@@ -447,10 +491,27 @@ function updatePlayer(dt) {
   }
 
   checkKeycardCollection();
+  checkSwitches();
   checkHidingSpots();
   checkRestrictedZones();
   checkCameraDetection();
   checkWinCondition();
+}
+
+function checkSwitches() {
+  (facility.switches || []).forEach((sw) => {
+    if (sw.activated) return;
+
+    const dist = Math.hypot(player.x - sw.x, player.y - sw.y);
+    if (dist <= player.radius + sw.r) {
+      sw.activated = true;
+      const door = facility.doors.find((d) => d.label === sw.targetDoor);
+      if (door) door.locked = false;
+
+      const zone = facility.restrictedZones.find((z) => z.label === sw.targetZone);
+      if (zone) zone.disabled = true;
+    }
+  });
 }
 
 function checkWinCondition() {
@@ -511,6 +572,7 @@ function checkCameraDetection() {
 
 function checkRestrictedZones() {
   for (const zone of facility.restrictedZones) {
+    if (zone.disabled) continue;
     if (circleIntersectsRect(player.x, player.y, player.radius, zone)) {
       alarmActive = true;
       return;
