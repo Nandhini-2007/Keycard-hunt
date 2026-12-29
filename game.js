@@ -17,6 +17,7 @@ const GRID_SIZE = 40;
 let gameState = "menu"; // "menu" | "playing"
 let currentLevel = 1;
 let lastTime = 0;
+let alarmActive = false;
 
 const keys = {};
 
@@ -45,6 +46,7 @@ function resetPlayer() {
 }
 
 function resetFacility() {
+  alarmActive = false;
   facility.keycards.forEach((card) => {
     card.collected = false;
   });
@@ -104,6 +106,11 @@ const facility = {
     { id: "cyan", label: "LVL-1", x: 760, y: 120, color: "#38bdf8", collected: false },
     { id: "amber", label: "LVL-2", x: 160, y: 130, color: "#fbbf24", collected: false },
     { id: "emerald", label: "MASTER", x: 800, y: 470, color: "#34d399", collected: false }
+  ],
+  cameras: [
+    { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
+    { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
+    { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.7, sweepSpeed: 1.2, fov: 0.5, range: 130, angle: Math.PI / 2 }
   ],
   exitZone: { x: 60, y: 490, w: 70, h: 70 }
 };
@@ -349,6 +356,61 @@ function updatePlayer(dt) {
   }
 
   checkKeycardCollection();
+  checkRestrictedZones();
+}
+
+function checkRestrictedZones() {
+  for (const zone of facility.restrictedZones) {
+    if (circleIntersectsRect(player.x, player.y, player.radius, zone)) {
+      alarmActive = true;
+      return;
+    }
+  }
+}
+
+function updateCameras(time) {
+  facility.cameras.forEach((cam) => {
+    if (alarmActive) {
+      const targetAngle = Math.atan2(player.y - cam.y, player.x - cam.x);
+      cam.angle = lerpAngle(cam.angle, targetAngle, 0.12);
+    } else {
+      cam.angle = cam.baseAngle + Math.sin(time * 0.001 * cam.sweepSpeed) * cam.sweepRange;
+    }
+  });
+}
+
+function drawCameras() {
+  facility.cameras.forEach((cam) => {
+    const startAngle = cam.angle - cam.fov / 2;
+    const endAngle = cam.angle + cam.fov / 2;
+
+    // Vision cone
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cam.x, cam.y);
+    ctx.arc(cam.x, cam.y, cam.range, startAngle, endAngle);
+    ctx.closePath();
+    ctx.fillStyle = alarmActive
+      ? "rgba(239, 68, 68, 0.24)"
+      : "rgba(251, 191, 36, 0.12)";
+    ctx.fill();
+
+    ctx.strokeStyle = alarmActive
+      ? "rgba(248, 113, 113, 0.65)"
+      : "rgba(251, 191, 36, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    // Camera housing
+    ctx.fillStyle = alarmActive ? "#ef4444" : "#f59e0b";
+    ctx.beginPath();
+    ctx.arc(cam.x, cam.y, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
 }
 
 function checkKeycardCollection() {
@@ -423,8 +485,22 @@ function gameLoop(time = 0) {
 
   if (gameState === "playing") {
     updatePlayer(dt);
+    updateCameras(time);
     drawFacility(time);
+    drawCameras();
     drawPlayer();
+
+    if (alarmActive) {
+      const flash = 0.12 + 0.1 * Math.sin(time * 0.015);
+      ctx.fillStyle = `rgba(239, 68, 68, ${flash})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#f87171";
+      ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "right";
+      ctx.fillText("ALARM TRIGGERED — CAMERAS LOCKED ON", canvas.width - 30, 42);
+      ctx.textAlign = "left";
+    }
 
     const collectedCount = facility.keycards.filter((c) => c.collected).length;
     const totalCount = facility.keycards.length;
