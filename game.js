@@ -37,6 +37,8 @@ let detectedByCamera = false;
 let resources = 0;
 let score = 0;
 let elapsedTime = 0;
+let lives = 3;
+let invulnerableTimer = 0;
 let particles = [];
 
 // Web Audio API Synthesizer for BGM & SFX
@@ -153,6 +155,8 @@ function resetFacility() {
   detectedByCamera = false;
   score = 0;
   elapsedTime = 0;
+  lives = 3;
+  invulnerableTimer = 0;
   particles = [];
 
   if (currentLevel === 1) {
@@ -700,6 +704,10 @@ function lerpAngle(current, target, factor) {
 }
 
 function updatePlayer(dt) {
+  if (invulnerableTimer > 0) {
+    invulnerableTimer = Math.max(0, invulnerableTimer - dt);
+  }
+
   let inputX = 0;
   let inputY = 0;
 
@@ -849,9 +857,20 @@ function isPlayerInCameraVision(cam) {
 }
 
 function triggerLose(reason) {
+  if (invulnerableTimer > 0) return;
+
+  lives -= 1;
+  playAlarmSFX();
+
+  if (lives > 0) {
+    resetPlayer();
+    invulnerableTimer = 1.5;
+    spawnParticles(player.x, player.y, "#f87171", 14);
+    return;
+  }
+
   alarmActive = true;
   loseReason.textContent = reason;
-  playAlarmSFX();
   showScreen("lost");
 }
 
@@ -1019,7 +1038,11 @@ function drawPlayer() {
   const bob = player.isMoving ? Math.abs(Math.cos(player.walkCycle)) * 1.4 : 0;
 
   ctx.save();
-  ctx.globalAlpha = player.isHidden ? 0.45 : 1;
+  if (invulnerableTimer > 0 && Math.floor(invulnerableTimer * 10) % 2 === 0) {
+    ctx.globalAlpha = 0.3;
+  } else {
+    ctx.globalAlpha = player.isHidden ? 0.45 : 1;
+  }
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
 
@@ -1142,16 +1165,22 @@ function drawHUD() {
   ctx.fillStyle = "#f8fafc";
   ctx.fillText(`${score}`, 450, 27);
 
+  // Lives
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("LIVES", 510, 27);
+  ctx.fillStyle = lives > 1 ? "#34d399" : "#f87171";
+  ctx.fillText("♥".repeat(Math.max(0, lives)), 552, 27);
+
   // Objective
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText("OBJ:", 520, 27);
+  ctx.fillText("OBJ:", 602, 27);
   ctx.fillStyle = allCollected ? "#34d399" : "#e2e8f0";
-  ctx.fillText(objectiveText, 554, 27);
+  ctx.fillText(objectiveText, 636, 27);
 
   // Stealth badge
   if (player.isHidden) {
     ctx.fillStyle = "#38bdf8";
-    ctx.fillText("HIDDEN", 770, 27);
+    ctx.fillText("HIDDEN", 830, 27);
   }
 }
 
