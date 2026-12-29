@@ -679,6 +679,16 @@ function collidesWithWalls(x, y) {
       return true;
     }
   }
+  for (const obs of facility.obstacles || []) {
+    if (circleIntersectsRect(x, y, player.radius, obs)) {
+      return true;
+    }
+  }
+  for (const door of facility.doors) {
+    if (door.locked && circleIntersectsRect(x, y, player.radius, door)) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -808,6 +818,21 @@ function checkHidingSpots() {
   );
 }
 
+function hasLineOfSight(x1, y1, x2, y2) {
+  const steps = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 10);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    for (const wall of facility.walls) {
+      if (px >= wall.x && px <= wall.x + wall.w && py >= wall.y && py <= wall.y + wall.h) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function isPlayerInCameraVision(cam) {
   const dx = player.x - cam.x;
   const dy = player.y - cam.y;
@@ -819,7 +844,8 @@ function isPlayerInCameraVision(cam) {
   while (diff < -Math.PI) diff += Math.PI * 2;
   while (diff > Math.PI) diff -= Math.PI * 2;
 
-  return Math.abs(diff) <= cam.fov / 2;
+  if (Math.abs(diff) > cam.fov / 2) return false;
+  return hasLineOfSight(cam.x, cam.y, player.x, player.y);
 }
 
 function triggerLose(reason) {
@@ -1170,7 +1196,9 @@ function gameLoop(time = 0) {
     }
   }
 
-  requestAnimationFrame(gameLoop);
+  updateLevelButtons();
+requestAnimationFrame(gameLoop);
 }
 
+updateLevelButtons();
 requestAnimationFrame(gameLoop);
