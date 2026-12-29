@@ -17,6 +17,61 @@ const GRID_SIZE = 40;
 let gameState = "menu"; // "menu" | "playing"
 let currentLevel = 1;
 
+// Single-screen 2D security facility (960x600)
+const facility = {
+  rooms: [
+    { name: "ENTRY LOBBY", x: 20, y: 340, w: 260, h: 240 },
+    { name: "SERVER ROOM", x: 20, y: 20, w: 300, h: 220 },
+    { name: "CENTRAL CORRIDOR", x: 280, y: 240, w: 380, h: 100 },
+    { name: "SECURITY OFFICE", x: 580, y: 20, w: 360, h: 220 },
+    { name: "EXECUTIVE VAULT", x: 660, y: 340, w: 280, h: 240 }
+  ],
+  restrictedZones: [
+    { label: "RESTRICTED: SERVER", x: 40, y: 40, w: 260, h: 180 },
+    { label: "RESTRICTED: VAULT", x: 680, y: 360, w: 240, h: 200 }
+  ],
+  walls: [
+    // Outer perimeter
+    { x: 0, y: 0, w: 960, h: 20 },
+    { x: 0, y: 580, w: 960, h: 20 },
+    { x: 0, y: 20, w: 20, h: 560 },
+    { x: 940, y: 20, w: 20, h: 560 },
+
+    // Server Room bottom & right walls (with corridor doorway)
+    { x: 20, y: 240, w: 200, h: 20 },
+    { x: 280, y: 240, w: 40, h: 20 },
+    { x: 320, y: 20, w: 20, h: 220 },
+
+    // Security Office left & bottom walls (with corridor doorway)
+    { x: 560, y: 20, w: 20, h: 220 },
+    { x: 560, y: 240, w: 120, h: 20 },
+    { x: 740, y: 240, w: 200, h: 20 },
+
+    // Entry Lobby right & top walls (with corridor doorway)
+    { x: 280, y: 340, w: 20, h: 110 },
+    { x: 280, y: 510, w: 20, h: 70 },
+    { x: 20, y: 340, w: 100, h: 20 },
+    { x: 180, y: 340, w: 100, h: 20 },
+
+    // Executive Vault top & left walls (with vault doorway)
+    { x: 660, y: 340, w: 120, h: 20 },
+    { x: 840, y: 340, w: 100, h: 20 },
+    { x: 660, y: 360, w: 20, h: 220 }
+  ],
+  doors: [
+    { x: 120, y: 344, w: 60, h: 12, locked: false, label: "LOBBY" },
+    { x: 220, y: 244, w: 60, h: 12, locked: true, label: "SERVER" },
+    { x: 680, y: 244, w: 60, h: 12, locked: false, label: "OFFICE" },
+    { x: 780, y: 344, w: 60, h: 12, locked: true, label: "VAULT" }
+  ],
+  keycards: [
+    { id: "cyan", label: "LVL-1", x: 760, y: 120, color: "#38bdf8", collected: false },
+    { id: "amber", label: "LVL-2", x: 160, y: 130, color: "#fbbf24", collected: false },
+    { id: "emerald", label: "MASTER", x: 800, y: 470, color: "#34d399", collected: false }
+  ],
+  exitZone: { x: 60, y: 490, w: 70, h: 70 }
+};
+
 function showScreen(screen) {
   mainMenu.classList.add("hidden");
   instructionsPanel.classList.add("hidden");
@@ -90,13 +145,93 @@ function drawStealthBackground() {
   }
 }
 
-function gameLoop() {
+function drawFacility(time) {
+  // Room floor labels
+  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = "left";
+  facility.rooms.forEach((room) => {
+    ctx.fillStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.fillText(room.name, room.x + 12, room.y + 22);
+  });
+
+  // Restricted zones
+  facility.restrictedZones.forEach((zone) => {
+    ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
+    ctx.fillRect(zone.x, zone.y, zone.w, zone.h);
+
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 6]);
+    ctx.strokeRect(zone.x, zone.y, zone.w, zone.h);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "rgba(248, 113, 113, 0.65)";
+    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(zone.label, zone.x + 10, zone.y + zone.h - 10);
+  });
+
+  // Extraction / Exit zone
+  const exit = facility.exitZone;
+  ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
+  ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
+  ctx.strokeStyle = "#34d399";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(exit.x, exit.y, exit.w, exit.h);
+  ctx.fillStyle = "#34d399";
+  ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = "center";
+  ctx.fillText("EXIT", exit.x + exit.w / 2, exit.y + exit.h / 2 + 4);
+  ctx.textAlign = "left";
+
+  // Doors
+  facility.doors.forEach((door) => {
+    ctx.fillStyle = door.locked ? "#ef4444" : "#38bdf8";
+    ctx.fillRect(door.x, door.y, door.w, door.h);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(door.x, door.y, door.w, door.h);
+  });
+
+  // Walls
+  facility.walls.forEach((wall) => {
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
+  });
+
+  // Keycard locations
+  const pulse = 0.75 + 0.25 * Math.sin(time * 0.005);
+  facility.keycards.forEach((card) => {
+    if (card.collected) return;
+
+    ctx.save();
+    ctx.shadowColor = card.color;
+    ctx.shadowBlur = 12 * pulse;
+    ctx.fillStyle = card.color;
+    ctx.fillRect(card.x - 11, card.y - 7, 22, 14);
+    ctx.restore();
+
+    ctx.fillStyle = "#0b0f17";
+    ctx.fillRect(card.x - 7, card.y - 2, 6, 4);
+
+    ctx.fillStyle = card.color;
+    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText(card.label, card.x, card.y - 12);
+    ctx.textAlign = "left";
+  });
+}
+
+function gameLoop(time = 0) {
   drawStealthBackground();
 
   if (gameState === "playing") {
-    ctx.fillStyle = "rgba(52, 211, 153, 0.85)";
-    ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`MISSION ACTIVE — LEVEL 0${currentLevel}`, 20, 30);
+    drawFacility(time);
+    ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
+    ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`MISSION ACTIVE — LEVEL 0${currentLevel}`, 30, 42);
   }
 
   requestAnimationFrame(gameLoop);
