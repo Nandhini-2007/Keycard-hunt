@@ -66,6 +66,33 @@
       </div>
     </section>
 
+    <!-- Pause Panel -->
+    <section id="pausePanel" class="menu-overlay hidden" aria-label="Game Paused">
+      <div class="menu-card panel-card">
+        <p class="menu-eyebrow">SYSTEM STANDBY</p>
+        <h2 class="panel-title">MISSION PAUSED</h2>
+        <p class="menu-subtitle">Press ESC or P to resume infiltration.</p>
+        <div class="menu-actions">
+          <button id="resumeBtn" class="btn btn-primary" type="button">Resume</button>
+          <button id="pauseRestartBtn" class="btn btn-secondary" type="button">Restart Level</button>
+          <button id="pauseMenuBtn" class="btn btn-secondary" type="button">Main Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over / Lose Panel -->
+    <section id="gameOverPanel" class="menu-overlay hidden" aria-label="Mission Failed">
+      <div class="menu-card panel-card">
+        <p class="menu-eyebrow">SECURITY BREACH</p>
+        <h2 class="panel-title">MISSION FAILED</h2>
+        <p id="loseReason" class="menu-subtitle">You were detected by facility security.</p>
+        <div class="menu-actions">
+          <button id="retryLevelBtn" class="btn btn-primary" type="button">Retry Level</button>
+          <button id="loseMenuBtn" class="btn btn-secondary" type="button">Main Menu</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Level Completion Panel -->
     <section id="levelCompletePanel" class="menu-overlay hidden" aria-label="Level Complete">
       <div class="menu-card panel-card">

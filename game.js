@@ -17,6 +17,14 @@ const completeStats = document.getElementById("completeStats");
 const nextLevelBtn = document.getElementById("nextLevelBtn");
 const replayLevelBtn = document.getElementById("replayLevelBtn");
 const completeMenuBtn = document.getElementById("completeMenuBtn");
+const pausePanel = document.getElementById("pausePanel");
+const resumeBtn = document.getElementById("resumeBtn");
+const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+const pauseMenuBtn = document.getElementById("pauseMenuBtn");
+const gameOverPanel = document.getElementById("gameOverPanel");
+const loseReason = document.getElementById("loseReason");
+const retryLevelBtn = document.getElementById("retryLevelBtn");
+const loseMenuBtn = document.getElementById("loseMenuBtn");
 const levelButtons = document.querySelectorAll(".level-btn");
 
 const GRID_SIZE = 40;
@@ -231,6 +239,8 @@ function showScreen(screen) {
   instructionsPanel.classList.add("hidden");
   levelSelectPanel.classList.add("hidden");
   levelCompletePanel.classList.add("hidden");
+  pausePanel.classList.add("hidden");
+  gameOverPanel.classList.add("hidden");
   inGameMenuBtn.classList.add("hidden");
 
   if (screen === "menu") {
@@ -241,6 +251,12 @@ function showScreen(screen) {
   } else if (screen === "levels") {
     updateLevelButtons();
     levelSelectPanel.classList.remove("hidden");
+  } else if (screen === "paused") {
+    pausePanel.classList.remove("hidden");
+    gameState = "paused";
+  } else if (screen === "lost") {
+    gameOverPanel.classList.remove("hidden");
+    gameState = "lost";
   } else if (screen === "completed") {
     levelCompletePanel.classList.remove("hidden");
     gameState = "completed";
@@ -277,6 +293,10 @@ function startGame(level = 1) {
 
 window.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
+  if ((key === "escape" || key === "p") && (gameState === "playing" || gameState === "paused")) {
+    showScreen(gameState === "playing" ? "paused" : "playing");
+    return;
+  }
   if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) && gameState === "playing") {
     e.preventDefault();
   }
@@ -292,10 +312,15 @@ levelSelectBtn.addEventListener("click", () => showScreen("levels"));
 instructionsBtn.addEventListener("click", () => showScreen("instructions"));
 backFromInstructionsBtn.addEventListener("click", () => showScreen("menu"));
 backFromLevelsBtn.addEventListener("click", () => showScreen("menu"));
-inGameMenuBtn.addEventListener("click", () => showScreen("menu"));
+inGameMenuBtn.addEventListener("click", () => showScreen("paused"));
 nextLevelBtn.addEventListener("click", () => startGame(Math.min(currentLevel + 1, 3)));
 replayLevelBtn.addEventListener("click", () => startGame(currentLevel));
 completeMenuBtn.addEventListener("click", () => showScreen("menu"));
+resumeBtn.addEventListener("click", () => showScreen("playing"));
+pauseRestartBtn.addEventListener("click", () => startGame(currentLevel));
+pauseMenuBtn.addEventListener("click", () => showScreen("menu"));
+retryLevelBtn.addEventListener("click", () => startGame(currentLevel));
+loseMenuBtn.addEventListener("click", () => showScreen("menu"));
 
 levelButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -639,6 +664,12 @@ function isPlayerInCameraVision(cam) {
   return Math.abs(diff) <= cam.fov / 2;
 }
 
+function triggerLose(reason) {
+  alarmActive = true;
+  loseReason.textContent = reason;
+  showScreen("lost");
+}
+
 function checkCameraDetection() {
   detectedByCamera = false;
   if (player.isHidden) return;
@@ -646,7 +677,7 @@ function checkCameraDetection() {
   for (const cam of facility.cameras) {
     if (isPlayerInCameraVision(cam)) {
       detectedByCamera = true;
-      alarmActive = true;
+      triggerLose("Detected by a security camera! Stay out of vision cones or use HIDE.");
       return;
     }
   }
@@ -656,7 +687,7 @@ function checkRestrictedZones() {
   for (const zone of facility.restrictedZones) {
     if (zone.disabled) continue;
     if (circleIntersectsRect(player.x, player.y, player.radius, zone)) {
-      alarmActive = true;
+      triggerLose("You entered a restricted zone and triggered the facility alarm!");
       return;
     }
   }
@@ -667,7 +698,7 @@ function checkPatrolDetection() {
   for (const patrol of facility.patrols || []) {
     if (isPlayerInCameraVision(patrol)) {
       detectedByCamera = true;
-      alarmActive = true;
+      triggerLose("Spotted by a moving security patrol!");
       return;
     }
   }
