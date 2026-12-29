@@ -26,6 +26,7 @@ let unlockedLevel = Number(localStorage.getItem("keycardHunt_unlockedLevel")) ||
 let lastTime = 0;
 let alarmActive = false;
 let detectedByCamera = false;
+let resources = 0;
 
 const keys = {};
 
@@ -70,8 +71,10 @@ function resetFacility() {
       { id: "emerald", label: "MASTER", x: 760, y: 450, color: "#34d399", collected: false }
     ];
     facility.switches = [];
+    resources = 0;
   } else {
-    // Levels 2 & 3: Full camera coverage, deeper keycards, and interactive switches
+    // Levels 2 & 3: Full camera coverage, deeper keycards, interactive switches, and limited resources
+    resources = 3;
     facility.cameras = [
       { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
       { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
@@ -501,9 +504,13 @@ function updatePlayer(dt) {
 function checkSwitches() {
   (facility.switches || []).forEach((sw) => {
     if (sw.activated) return;
+    if (currentLevel >= 2 && resources <= 0) return;
 
     const dist = Math.hypot(player.x - sw.x, player.y - sw.y);
     if (dist <= player.radius + sw.r) {
+      if (currentLevel >= 2) {
+        resources -= 1;
+      }
       sw.activated = true;
       const door = facility.doors.find((d) => d.label === sw.targetDoor);
       if (door) door.locked = false;
@@ -748,12 +755,13 @@ function gameLoop(time = 0) {
 
     const collectedCount = facility.keycards.filter((c) => c.collected).length;
     const totalCount = facility.keycards.length;
+    const resourceText = currentLevel >= 2 ? `   |   RESOURCES: ${resources}` : "";
     const stealthStatus = player.isHidden ? "   |   STEALTH: HIDDEN" : "";
 
     ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}${stealthStatus}`,
+      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}${resourceText}${stealthStatus}`,
       30,
       42
     );
