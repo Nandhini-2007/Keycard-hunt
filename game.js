@@ -32,7 +32,8 @@ const player = {
   angle: -Math.PI / 2,
   targetAngle: -Math.PI / 2,
   walkCycle: 0,
-  isMoving: false
+  isMoving: false,
+  isHidden: false
 };
 
 function resetPlayer() {
@@ -44,6 +45,7 @@ function resetPlayer() {
   player.targetAngle = -Math.PI / 2;
   player.walkCycle = 0;
   player.isMoving = false;
+  player.isHidden = false;
 }
 
 function resetFacility() {
@@ -113,6 +115,12 @@ const facility = {
     { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
     { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
     { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.7, sweepSpeed: 1.2, fov: 0.5, range: 130, angle: Math.PI / 2 }
+  ],
+  hidingSpots: [
+    { x: 448, y: 278, w: 44, h: 44, label: "HIDE" },
+    { x: 255, y: 50, w: 44, h: 44, label: "HIDE" },
+    { x: 600, y: 175, w: 44, h: 44, label: "HIDE" },
+    { x: 700, y: 500, w: 44, h: 44, label: "HIDE" }
   ],
   exitZone: { x: 60, y: 490, w: 70, h: 70 }
 };
@@ -229,7 +237,7 @@ function drawFacility(time) {
     ctx.fillText(zone.label, zone.x + 10, zone.y + zone.h - 10);
   });
 
-  // Extraction / Exit zone
+  // Extraction / Exit zone (also a safe area)
   const exit = facility.exitZone;
   ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
   ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
@@ -239,8 +247,27 @@ function drawFacility(time) {
   ctx.fillStyle = "#34d399";
   ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = "center";
-  ctx.fillText("EXIT", exit.x + exit.w / 2, exit.y + exit.h / 2 + 4);
+  ctx.fillText("SAFE / EXIT", exit.x + exit.w / 2, exit.y + exit.h / 2 + 4);
   ctx.textAlign = "left";
+
+  // Hiding spots
+  facility.hidingSpots.forEach((spot) => {
+    const active = circleIntersectsRect(player.x, player.y, player.radius, spot);
+    ctx.fillStyle = active ? "rgba(56, 189, 248, 0.22)" : "rgba(15, 23, 42, 0.85)";
+    ctx.fillRect(spot.x, spot.y, spot.w, spot.h);
+
+    ctx.strokeStyle = active ? "#38bdf8" : "rgba(56, 189, 248, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(spot.x, spot.y, spot.w, spot.h);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = active ? "#bae6fd" : "rgba(148, 163, 184, 0.7)";
+    ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "center";
+    ctx.fillText(spot.label, spot.x + spot.w / 2, spot.y + spot.h / 2 + 3);
+    ctx.textAlign = "left";
+  });
 
   // Doors
   facility.doors.forEach((door) => {
@@ -358,8 +385,19 @@ function updatePlayer(dt) {
   }
 
   checkKeycardCollection();
+  checkHidingSpots();
   checkRestrictedZones();
   checkCameraDetection();
+}
+
+function checkHidingSpots() {
+  if (circleIntersectsRect(player.x, player.y, player.radius, facility.exitZone)) {
+    player.isHidden = true;
+    return;
+  }
+  player.isHidden = facility.hidingSpots.some((spot) =>
+    circleIntersectsRect(player.x, player.y, player.radius, spot)
+  );
 }
 
 function isPlayerInCameraVision(cam) {
@@ -378,6 +416,8 @@ function isPlayerInCameraVision(cam) {
 
 function checkCameraDetection() {
   detectedByCamera = false;
+  if (player.isHidden) return;
+
   for (const cam of facility.cameras) {
     if (isPlayerInCameraVision(cam)) {
       detectedByCamera = true;
@@ -465,6 +505,7 @@ function drawPlayer() {
   const bob = player.isMoving ? Math.abs(Math.cos(player.walkCycle)) * 1.4 : 0;
 
   ctx.save();
+  ctx.globalAlpha = player.isHidden ? 0.45 : 1;
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
 
@@ -536,11 +577,12 @@ function gameLoop(time = 0) {
 
     const collectedCount = facility.keycards.filter((c) => c.collected).length;
     const totalCount = facility.keycards.length;
+    const stealthStatus = player.isHidden ? "   |   STEALTH: HIDDEN" : "";
 
     ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}`,
+      `MISSION ACTIVE — LEVEL 0${currentLevel}   |   KEYCARDS: ${collectedCount}/${totalCount}${stealthStatus}`,
       30,
       42
     );
