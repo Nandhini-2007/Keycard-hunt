@@ -71,10 +71,12 @@ function resetFacility() {
       { id: "emerald", label: "MASTER", x: 760, y: 450, color: "#34d399", collected: false }
     ];
     facility.switches = [];
+    facility.obstacles = [];
     resources = 0;
-  } else {
-    // Levels 2 & 3: Full camera coverage, deeper keycards, interactive switches, and limited resources
+  } else if (currentLevel === 2) {
+    // Level 2: Full camera coverage, deeper keycards, interactive switches, and limited resources
     resources = 3;
+    facility.obstacles = [];
     facility.cameras = [
       { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
       { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
@@ -89,6 +91,32 @@ function resetFacility() {
       { id: "sw1", label: "SW-1", x: 840, y: 80, r: 14, activated: false, targetDoor: "SERVER", targetZone: "RESTRICTED: SERVER" },
       { id: "sw2", label: "SW-2", x: 70, y: 180, r: 14, activated: false, targetDoor: "VAULT", targetZone: "RESTRICTED: VAULT" }
     ];
+  } else {
+    // Level 3: Challenging facility with extra corridors/obstacles, 4 keycards, 5 cameras, and 3 locked doors
+    resources = 3;
+    facility.obstacles = [
+      { x: 380, y: 120, w: 120, h: 24 },
+      { x: 380, y: 410, w: 180, h: 24 },
+      { x: 480, y: 434, w: 24, h: 90 },
+      { x: 730, y: 160, w: 90, h: 22 }
+    ];
+    facility.cameras = [
+      { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.5, sweepSpeed: 1.6, fov: 0.58, range: 175, angle: Math.PI / 4 },
+      { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.5, sweepSpeed: 1.8, fov: 0.58, range: 185, angle: (Math.PI * 3) / 4 },
+      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.75, sweepSpeed: 1.5, fov: 0.55, range: 145, angle: Math.PI / 2 },
+      { x: 920, y: 40, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.5, fov: 0.52, range: 160, angle: (Math.PI * 3) / 4 },
+      { x: 350, y: 560, baseAngle: -Math.PI / 2, sweepRange: 0.55, sweepSpeed: 1.4, fov: 0.5, range: 140, angle: -Math.PI / 2 }
+    ];
+    facility.keycards = [
+      { id: "cyan", label: "LVL-1", x: 520, y: 290, color: "#38bdf8", collected: false },
+      { id: "amber", label: "LVL-2", x: 160, y: 130, color: "#fbbf24", collected: false },
+      { id: "violet", label: "LVL-3", x: 860, y: 110, color: "#a78bfa", collected: false },
+      { id: "emerald", label: "MASTER", x: 840, y: 500, color: "#34d399", collected: false }
+    ];
+    facility.switches = [
+      { id: "sw1", label: "SW-1", x: 440, y: 480, r: 14, activated: false, targetDoor: "OFFICE", targetZone: null },
+      { id: "sw2", label: "SW-2", x: 70, y: 180, r: 14, activated: false, targetDoor: "VAULT", targetZone: "RESTRICTED: VAULT" }
+    ];
   }
 
   facility.restrictedZones.forEach((zone) => {
@@ -96,7 +124,10 @@ function resetFacility() {
   });
 
   facility.doors.forEach((door) => {
-    door.locked = door.label === "SERVER" || door.label === "VAULT";
+    door.locked =
+      door.label === "SERVER" ||
+      door.label === "VAULT" ||
+      (currentLevel === 3 && door.label === "OFFICE");
   });
 }
 
@@ -370,6 +401,15 @@ function drawFacility(time) {
     ctx.strokeStyle = "#334155";
     ctx.lineWidth = 1;
     ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
+  });
+
+  // Environmental obstacles
+  (facility.obstacles || []).forEach((obs) => {
+    ctx.fillStyle = "#273549";
+    ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
   });
 
   // Environmental switches
