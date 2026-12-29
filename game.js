@@ -72,15 +72,40 @@ function resetFacility() {
     ];
     facility.switches = [];
     facility.obstacles = [];
+    facility.patrols = [];
     resources = 0;
   } else if (currentLevel === 2) {
-    // Level 2: Full camera coverage, deeper keycards, interactive switches, and limited resources
+    // Level 2: Increased camera difficulty, moving patrols, interactive switches, and limited resources
     resources = 3;
     facility.obstacles = [];
     facility.cameras = [
-      { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
-      { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
-      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.7, sweepSpeed: 1.2, fov: 0.5, range: 130, angle: Math.PI / 2 }
+      { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.55, sweepSpeed: 1.9, fov: 0.65, range: 195, angle: Math.PI / 4 },
+      { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.55, sweepSpeed: 2.1, fov: 0.65, range: 205, angle: (Math.PI * 3) / 4 },
+      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.85, sweepSpeed: 1.8, fov: 0.62, range: 155, angle: Math.PI / 2 }
+    ];
+    facility.patrols = [
+      {
+        x: 340,
+        y: 290,
+        waypoints: [{ x: 340, y: 290 }, { x: 620, y: 290 }],
+        targetIndex: 1,
+        speed: 95,
+        radius: 11,
+        angle: 0,
+        fov: 0.6,
+        range: 120
+      },
+      {
+        x: 700,
+        y: 130,
+        waypoints: [{ x: 640, y: 130 }, { x: 880, y: 130 }],
+        targetIndex: 1,
+        speed: 85,
+        radius: 11,
+        angle: 0,
+        fov: 0.55,
+        range: 115
+      }
     ];
     facility.keycards = [
       { id: "cyan", label: "LVL-1", x: 760, y: 120, color: "#38bdf8", collected: false },
@@ -538,6 +563,7 @@ function updatePlayer(dt) {
   checkHidingSpots();
   checkRestrictedZones();
   checkCameraDetection();
+  checkPatrolDetection();
   checkWinCondition();
 }
 
@@ -625,6 +651,62 @@ function checkRestrictedZones() {
       return;
     }
   }
+}
+
+function checkPatrolDetection() {
+  if (player.isHidden) return;
+  for (const patrol of facility.patrols || []) {
+    if (isPlayerInCameraVision(patrol)) {
+      detectedByCamera = true;
+      alarmActive = true;
+      return;
+    }
+  }
+}
+
+function updatePatrols(dt) {
+  (facility.patrols || []).forEach((patrol) => {
+    const target = patrol.waypoints[patrol.targetIndex];
+    const dx = target.x - patrol.x;
+    const dy = target.y - patrol.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 4) {
+      patrol.targetIndex = (patrol.targetIndex + 1) % patrol.waypoints.length;
+      return;
+    }
+
+    const targetAngle = Math.atan2(dy, dx);
+    patrol.angle = lerpAngle(patrol.angle, targetAngle, Math.min(1, 10 * dt));
+    patrol.x += (dx / dist) * patrol.speed * dt;
+    patrol.y += (dy / dist) * patrol.speed * dt;
+  });
+}
+
+function drawPatrols() {
+  (facility.patrols || []).forEach((patrol) => {
+    const startAngle = patrol.angle - patrol.fov / 2;
+    const endAngle = patrol.angle + patrol.fov / 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(patrol.x, patrol.y);
+    ctx.arc(patrol.x, patrol.y, patrol.range, startAngle, endAngle);
+    ctx.closePath();
+    ctx.fillStyle = alarmActive
+      ? "rgba(239, 68, 68, 0.24)"
+      : "rgba(248, 113, 113, 0.14)";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(patrol.x, patrol.y, patrol.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fee2e2";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
 }
 
 function updateCameras(time) {
@@ -773,8 +855,10 @@ function gameLoop(time = 0) {
   if (gameState === "playing") {
     updatePlayer(dt);
     updateCameras(time);
+    updatePatrols(dt);
     drawFacility(time);
     drawCameras();
+    drawPatrols();
     drawPlayer();
 
     if (alarmActive) {
