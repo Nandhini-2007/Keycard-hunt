@@ -23,15 +23,25 @@ const keys = {};
 const player = {
   x: 150,
   y: 460,
+  vx: 0,
+  vy: 0,
   radius: 12,
   speed: 220,
-  angle: -Math.PI / 2
+  angle: -Math.PI / 2,
+  targetAngle: -Math.PI / 2,
+  walkCycle: 0,
+  isMoving: false
 };
 
 function resetPlayer() {
   player.x = 150;
   player.y = 460;
+  player.vx = 0;
+  player.vy = 0;
   player.angle = -Math.PI / 2;
+  player.targetAngle = -Math.PI / 2;
+  player.walkCycle = 0;
+  player.isMoving = false;
 }
 
 // Single-screen 2D security facility (960x600)
@@ -271,47 +281,93 @@ function collidesWithWalls(x, y) {
   return false;
 }
 
+function lerpAngle(current, target, factor) {
+  let diff = target - current;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  return current + diff * factor;
+}
+
 function updatePlayer(dt) {
-  let moveX = 0;
-  let moveY = 0;
+  let inputX = 0;
+  let inputY = 0;
 
-  if (keys["w"] || keys["arrowup"]) moveY -= 1;
-  if (keys["s"] || keys["arrowdown"]) moveY += 1;
-  if (keys["a"] || keys["arrowleft"]) moveX -= 1;
-  if (keys["d"] || keys["arrowright"]) moveX += 1;
+  if (keys["w"] || keys["arrowup"]) inputY -= 1;
+  if (keys["s"] || keys["arrowdown"]) inputY += 1;
+  if (keys["a"] || keys["arrowleft"]) inputX -= 1;
+  if (keys["d"] || keys["arrowright"]) inputX += 1;
 
-  if (moveX === 0 && moveY === 0) return;
-
-  const length = Math.hypot(moveX, moveY);
-  moveX /= length;
-  moveY /= length;
-
-  player.angle = Math.atan2(moveY, moveX);
-
-  const nextX = player.x + moveX * player.speed * dt;
-  if (!collidesWithWalls(nextX, player.y)) {
-    player.x = nextX;
+  const hasInput = inputX !== 0 || inputY !== 0;
+  if (hasInput) {
+    const length = Math.hypot(inputX, inputY);
+    inputX /= length;
+    inputY /= length;
+    player.targetAngle = Math.atan2(inputY, inputX);
   }
 
-  const nextY = player.y + moveY * player.speed * dt;
+  // Smooth acceleration / deceleration
+  const accel = hasInput ? 14 : 16;
+  const blend = Math.min(1, accel * dt);
+  player.vx += (inputX * player.speed - player.vx) * blend;
+  player.vy += (inputY * player.speed - player.vy) * blend;
+
+  // Smooth directional rotation
+  player.angle = lerpAngle(player.angle, player.targetAngle, Math.min(1, 14 * dt));
+
+  const currentSpeed = Math.hypot(player.vx, player.vy);
+  player.isMoving = currentSpeed > 8;
+
+  if (player.isMoving) {
+    player.walkCycle += (currentSpeed / player.speed) * dt * 12;
+  } else {
+    player.vx = 0;
+    player.vy = 0;
+  }
+
+  const nextX = player.x + player.vx * dt;
+  if (!collidesWithWalls(nextX, player.y)) {
+    player.x = nextX;
+  } else {
+    player.vx = 0;
+  }
+
+  const nextY = player.y + player.vy * dt;
   if (!collidesWithWalls(player.x, nextY)) {
     player.y = nextY;
+  } else {
+    player.vy = 0;
   }
 }
 
 function drawPlayer() {
+  const stride = player.isMoving ? Math.sin(player.walkCycle) * 5 : 0;
+  const bob = player.isMoving ? Math.abs(Math.cos(player.walkCycle)) * 1.4 : 0;
+
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
 
+  // Subtle ground shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+  ctx.beginPath();
+  ctx.ellipse(0, 2, player.radius + 2, player.radius - 1, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Animated footsteps (left & right)
+  ctx.fillStyle = "#065f46";
+  ctx.beginPath();
+  ctx.arc(stride, -7, 3.6, 0, Math.PI * 2);
+  ctx.arc(-stride, 7, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+
   // Outer stealth glow
   ctx.shadowColor = "#34d399";
-  ctx.shadowBlur = 12;
+  ctx.shadowBlur = player.isMoving ? 14 : 10;
 
-  // Operative body
+  // Operative body with subtle bob
   ctx.fillStyle = "#10b981";
   ctx.beginPath();
-  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.arc(0, -bob * 0.5, player.radius, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.shadowBlur = 0;
@@ -322,7 +378,7 @@ function drawPlayer() {
   // Facing visor indicator
   ctx.fillStyle = "#064e3b";
   ctx.beginPath();
-  ctx.arc(player.radius * 0.45, 0, 4, 0, Math.PI * 2);
+  ctx.arc(player.radius * 0.45, -bob * 0.5, 4, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
