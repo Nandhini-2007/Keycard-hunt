@@ -160,9 +160,9 @@ function resetFacility() {
   particles = [];
 
   if (currentLevel === 1) {
-    // Level 1: Guided starter stage with 1 slow camera and easily accessible keycards
+    // Level 1: Beginner-friendly starter stage with 1 very slow camera, no obstacles, and easy keycards
     facility.cameras = [
-      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.55, sweepSpeed: 0.85, fov: 0.45, range: 115, angle: Math.PI / 2 }
+      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.45, sweepSpeed: 0.55, fov: 0.4, range: 95, angle: Math.PI / 2 }
     ];
     facility.keycards = [
       { id: "cyan", label: "LVL-1", x: 350, y: 290, color: "#38bdf8", collected: false },
@@ -1088,13 +1088,13 @@ function drawLevel1Guide() {
   const hasAmber = facility.keycards.find((c) => c.id === "amber")?.collected;
   const hasEmerald = facility.keycards.find((c) => c.id === "emerald")?.collected;
 
-  let hint = "GUIDE: Collect LVL-1 keycard in the Central Corridor (avoid the camera or use HIDE).";
+  let hint = "TIP: Use WASD / Arrows to move. Grab LVL-1 in the corridor (use HIDE to avoid the camera).";
   if (hasCyan && !hasAmber) {
-    hint = "GUIDE: SERVER door unlocked! Enter SERVER ROOM to grab the LVL-2 keycard.";
+    hint = "TIP: SERVER door is OPEN! Walk in and grab the yellow LVL-2 keycard.";
   } else if (hasAmber && !hasEmerald) {
-    hint = "GUIDE: VAULT door unlocked! Enter EXECUTIVE VAULT to grab the MASTER keycard.";
+    hint = "TIP: VAULT door is OPEN! Grab the green MASTER keycard inside.";
   } else if (hasEmerald) {
-    hint = "GUIDE: All keycards collected! Return to the SAFE / EXIT zone in the Entry Lobby.";
+    hint = "TIP: All keycards collected! Head back to SAFE / EXIT in the Entry Lobby to win!";
   }
 
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
