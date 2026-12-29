@@ -16,6 +16,23 @@ const levelButtons = document.querySelectorAll(".level-btn");
 const GRID_SIZE = 40;
 let gameState = "menu"; // "menu" | "playing"
 let currentLevel = 1;
+let lastTime = 0;
+
+const keys = {};
+
+const player = {
+  x: 150,
+  y: 460,
+  radius: 12,
+  speed: 220,
+  angle: -Math.PI / 2
+};
+
+function resetPlayer() {
+  player.x = 150;
+  player.y = 460;
+  player.angle = -Math.PI / 2;
+}
 
 // Single-screen 2D security facility (960x600)
 const facility = {
@@ -93,8 +110,21 @@ function showScreen(screen) {
 
 function startGame(level = 1) {
   currentLevel = level;
+  resetPlayer();
   showScreen("playing");
 }
+
+window.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) && gameState === "playing") {
+    e.preventDefault();
+  }
+  keys[key] = true;
+});
+
+window.addEventListener("keyup", (e) => {
+  keys[e.key.toLowerCase()] = false;
+});
 
 playBtn.addEventListener("click", () => startGame(1));
 levelSelectBtn.addEventListener("click", () => showScreen("levels"));
@@ -224,11 +254,91 @@ function drawFacility(time) {
   });
 }
 
+function circleIntersectsRect(cx, cy, radius, rect) {
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy < radius * radius;
+}
+
+function collidesWithWalls(x, y) {
+  for (const wall of facility.walls) {
+    if (circleIntersectsRect(x, y, player.radius, wall)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function updatePlayer(dt) {
+  let moveX = 0;
+  let moveY = 0;
+
+  if (keys["w"] || keys["arrowup"]) moveY -= 1;
+  if (keys["s"] || keys["arrowdown"]) moveY += 1;
+  if (keys["a"] || keys["arrowleft"]) moveX -= 1;
+  if (keys["d"] || keys["arrowright"]) moveX += 1;
+
+  if (moveX === 0 && moveY === 0) return;
+
+  const length = Math.hypot(moveX, moveY);
+  moveX /= length;
+  moveY /= length;
+
+  player.angle = Math.atan2(moveY, moveX);
+
+  const nextX = player.x + moveX * player.speed * dt;
+  if (!collidesWithWalls(nextX, player.y)) {
+    player.x = nextX;
+  }
+
+  const nextY = player.y + moveY * player.speed * dt;
+  if (!collidesWithWalls(player.x, nextY)) {
+    player.y = nextY;
+  }
+}
+
+function drawPlayer() {
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+
+  // Outer stealth glow
+  ctx.shadowColor = "#34d399";
+  ctx.shadowBlur = 12;
+
+  // Operative body
+  ctx.fillStyle = "#10b981";
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#ecfdf5";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Facing visor indicator
+  ctx.fillStyle = "#064e3b";
+  ctx.beginPath();
+  ctx.arc(player.radius * 0.45, 0, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function gameLoop(time = 0) {
+  const dt = Math.min((time - lastTime) / 1000, 0.05);
+  lastTime = time;
+
   drawStealthBackground();
 
   if (gameState === "playing") {
+    updatePlayer(dt);
     drawFacility(time);
+    drawPlayer();
+
     ctx.fillStyle = "rgba(52, 211, 153, 0.9)";
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(`MISSION ACTIVE — LEVEL 0${currentLevel}`, 30, 42);
