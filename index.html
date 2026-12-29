@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keycard Hunt</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game-container">
+    <canvas id="gameCanvas" width="960" height="600"></canvas>
+
+    <!-- Main Menu Overlay -->
+    <section id="mainMenu" class="menu-overlay" aria-label="Main Menu">
+      <div class="menu-card">
+        <p class="menu-eyebrow">INFILTRATION PROTOCOL</p>
+        <h1 class="menu-title">KEYCARD HUNT</h1>
+        <p class="menu-subtitle">Slip past security. Grab the keycard. Vanish.</p>
+
+        <nav class="menu-actions" aria-label="Menu Options">
+          <button id="playBtn" class="btn btn-primary" type="button">Play Game</button>
+          <button id="levelSelectBtn" class="btn btn-secondary" type="button">Level Selection</button>
+          <button id="instructionsBtn" class="btn btn-secondary" type="button">Instructions</button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- Instructions Panel -->
+    <section id="instructionsPanel" class="menu-overlay hidden" aria-label="Instructions">
+      <div class="menu-card panel-card">
+        <p class="menu-eyebrow">BRIEFING</p>
+        <h2 class="panel-title">INSTRUCTIONS</h2>
+        <ul class="instructions-list">
+          <li><span class="key-badge">WASD / Arrows</span> Move your operative silently.</li>
+          <li><span class="key-badge">Objective</span> Locate and collect all security keycards.</li>
+          <li><span class="key-badge">Stealth</span> Stay out of guard vision cones and cameras.</li>
+          <li><span class="key-badge">Extract</span> Reach the illuminated exit door once unlocked.</li>
+        </ul>
+        <button id="backFromInstructionsBtn" class="btn btn-secondary" type="button">Back to Menu</button>
+      </div>
+    </section>
+
+    <!-- Level Selection Panel -->
+    <section id="levelSelectPanel" class="menu-overlay hidden" aria-label="Level Selection">
+      <div class="menu-card panel-card">
+        <p class="menu-eyebrow">MISSION SELECT</p>
+        <h2 class="panel-title">LEVEL SELECTION</h2>
+        <div class="level-grid">
+          <button class="level-btn" data-level="1" type="button">
+            <span class="level-num">01</span>
+            <span class="level-name">Security Lobby</span>
+            <span class="level-diff">Low Threat</span>
+          </button>
+          <button class="level-btn" data-level="2" type="button">
+            <span class="level-num">02</span>
+            <span class="level-name">Server Wing</span>
+            <span class="level-diff">Medium Threat</span>
+          </button>
+          <button class="level-btn" data-level="3" type="button">
+            <span class="level-num">03</span>
+            <span class="level-name">Executive Vault</span>
+            <span class="level-diff">High Threat</span>
+          </button>
+        </div>
+        <button id="backFromLevelsBtn" class="btn btn-secondary" type="button">Back to Menu</button>
+      </div>
+    </section>
+
+    <!-- Minimal In-Game Menu Button -->
+    <button id="inGameMenuBtn" class="hud-menu-btn hidden" type="button">Menu</button>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
