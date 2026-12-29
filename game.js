@@ -890,6 +890,10 @@ function checkCameraDetection() {
 function checkRestrictedZones() {
   for (const zone of facility.restrictedZones) {
     if (zone.disabled || zone.label === "RESTRICTED: SERVER") continue;
+    if (zone.label === "RESTRICTED: VAULT") {
+      const vaultDoor = facility.doors.find((d) => d.label === "VAULT");
+      if (vaultDoor && !vaultDoor.locked) continue;
+    }
     if (circleIntersectsRect(player.x, player.y, player.radius, zone)) {
       triggerLose("You entered a restricted zone and triggered the facility alarm!");
       return;
