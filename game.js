@@ -51,9 +51,31 @@ function resetPlayer() {
 function resetFacility() {
   alarmActive = false;
   detectedByCamera = false;
-  facility.keycards.forEach((card) => {
-    card.collected = false;
-  });
+
+  if (currentLevel === 1) {
+    // Level 1: Guided starter stage with 1 slow camera and easily accessible keycards
+    facility.cameras = [
+      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.55, sweepSpeed: 0.85, fov: 0.45, range: 115, angle: Math.PI / 2 }
+    ];
+    facility.keycards = [
+      { id: "cyan", label: "LVL-1", x: 350, y: 290, color: "#38bdf8", collected: false },
+      { id: "amber", label: "LVL-2", x: 160, y: 150, color: "#fbbf24", collected: false },
+      { id: "emerald", label: "MASTER", x: 760, y: 450, color: "#34d399", collected: false }
+    ];
+  } else {
+    // Levels 2 & 3: Full camera coverage and deeper keycard placements
+    facility.cameras = [
+      { x: 40, y: 40, baseAngle: Math.PI / 4, sweepRange: 0.45, sweepSpeed: 1.4, fov: 0.55, range: 170, angle: Math.PI / 4 },
+      { x: 920, y: 360, baseAngle: (Math.PI * 3) / 4, sweepRange: 0.45, sweepSpeed: 1.6, fov: 0.55, range: 180, angle: (Math.PI * 3) / 4 },
+      { x: 470, y: 255, baseAngle: Math.PI / 2, sweepRange: 0.7, sweepSpeed: 1.2, fov: 0.5, range: 130, angle: Math.PI / 2 }
+    ];
+    facility.keycards = [
+      { id: "cyan", label: "LVL-1", x: 760, y: 120, color: "#38bdf8", collected: false },
+      { id: "amber", label: "LVL-2", x: 160, y: 130, color: "#fbbf24", collected: false },
+      { id: "emerald", label: "MASTER", x: 800, y: 470, color: "#34d399", collected: false }
+    ];
+  }
+
   facility.doors.forEach((door) => {
     door.locked = door.label === "SERVER" || door.label === "VAULT";
   });
@@ -553,6 +575,33 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function drawLevel1Guide() {
+  const hasCyan = facility.keycards.find((c) => c.id === "cyan")?.collected;
+  const hasAmber = facility.keycards.find((c) => c.id === "amber")?.collected;
+  const hasEmerald = facility.keycards.find((c) => c.id === "emerald")?.collected;
+
+  let hint = "GUIDE: Collect LVL-1 keycard in the Central Corridor (avoid the camera or use HIDE).";
+  if (hasCyan && !hasAmber) {
+    hint = "GUIDE: SERVER door unlocked! Enter SERVER ROOM to grab the LVL-2 keycard.";
+  } else if (hasAmber && !hasEmerald) {
+    hint = "GUIDE: VAULT door unlocked! Enter EXECUTIVE VAULT to grab the MASTER keycard.";
+  } else if (hasEmerald) {
+    hint = "GUIDE: All keycards collected! Return to the SAFE / EXIT zone in the Entry Lobby.";
+  }
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+  ctx.fillRect(210, canvas.height - 46, 540, 28);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(210, canvas.height - 46, 540, 28);
+
+  ctx.fillStyle = "#bae6fd";
+  ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = "center";
+  ctx.fillText(hint, canvas.width / 2, canvas.height - 28);
+  ctx.textAlign = "left";
+}
+
 function gameLoop(time = 0) {
   const dt = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
@@ -593,6 +642,10 @@ function gameLoop(time = 0) {
       30,
       42
     );
+
+    if (currentLevel === 1) {
+      drawLevel1Guide();
+    }
   }
 
   requestAnimationFrame(gameLoop);
