@@ -37,6 +37,7 @@ let detectedByCamera = false;
 let resources = 0;
 let score = 0;
 let elapsedTime = 0;
+let particles = [];
 
 // Web Audio API Synthesizer for BGM & SFX
 let audioCtx = null;
@@ -152,6 +153,7 @@ function resetFacility() {
   detectedByCamera = false;
   score = 0;
   elapsedTime = 0;
+  particles = [];
 
   if (currentLevel === 1) {
     // Level 1: Guided starter stage with 1 slow camera and easily accessible keycards
@@ -415,7 +417,52 @@ levelButtons.forEach((btn) => {
   });
 });
 
-function drawStealthBackground() {
+function spawnParticles(x, y, color, count = 14) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 40 + Math.random() * 110;
+    particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 0.4 + Math.random() * 0.35,
+      maxLife: 0.75,
+      size: 2 + Math.random() * 2.5,
+      color
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.94;
+    p.vy *= 0.94;
+    p.life -= dt;
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function drawParticles() {
+  particles.forEach((p) => {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+function drawStealthBackground(time = 0) {
   // Base dark gradient
   const bgGradient = ctx.createRadialGradient(
     canvas.width / 2,
@@ -448,6 +495,15 @@ function drawStealthBackground() {
     ctx.lineTo(canvas.width, y);
     ctx.stroke();
   }
+
+  // Subtle animated tactical scanline
+  const scanY = (time * 0.04) % canvas.height;
+  const scanGrad = ctx.createLinearGradient(0, scanY - 24, 0, scanY + 24);
+  scanGrad.addColorStop(0, "rgba(56, 189, 248, 0)");
+  scanGrad.addColorStop(0.5, "rgba(56, 189, 248, 0.04)");
+  scanGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+  ctx.fillStyle = scanGrad;
+  ctx.fillRect(0, scanY - 24, canvas.width, 48);
 }
 
 function drawFacility(time) {
@@ -534,7 +590,11 @@ function drawFacility(time) {
     ctx.textAlign = "left";
   });
 
-  // Walls
+  // Walls with drop shadows
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
   facility.walls.forEach((wall) => {
     ctx.fillStyle = "#1e293b";
     ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
@@ -542,8 +602,13 @@ function drawFacility(time) {
     ctx.lineWidth = 1;
     ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
   });
+  ctx.restore();
 
-  // Environmental obstacles
+  // Environmental obstacles with shadows
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
   (facility.obstacles || []).forEach((obs) => {
     ctx.fillStyle = "#273549";
     ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
@@ -551,6 +616,7 @@ function drawFacility(time) {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(obs.x, obs.y, obs.w, obs.h);
   });
+  ctx.restore();
 
   // Environmental switches
   (facility.switches || []).forEach((sw) => {
@@ -695,6 +761,7 @@ function checkSwitches() {
       sw.activated = true;
       score += 150;
       playSwitchSFX();
+      spawnParticles(sw.x, sw.y, "#34d399", 16);
       const door = facility.doors.find((d) => d.label === sw.targetDoor);
       if (door && door.locked) {
         door.locked = false;
@@ -857,15 +924,22 @@ function drawCameras() {
     const startAngle = cam.angle - cam.fov / 2;
     const endAngle = cam.angle + cam.fov / 2;
 
-    // Vision cone
+    // Vision cone with radial lighting gradient
     ctx.save();
+    const coneGrad = ctx.createRadialGradient(cam.x, cam.y, 6, cam.x, cam.y, cam.range);
+    if (alarmActive) {
+      coneGrad.addColorStop(0, "rgba(239, 68, 68, 0.38)");
+      coneGrad.addColorStop(1, "rgba(239, 68, 68, 0.04)");
+    } else {
+      coneGrad.addColorStop(0, "rgba(251, 191, 36, 0.24)");
+      coneGrad.addColorStop(1, "rgba(251, 191, 36, 0.02)");
+    }
+
     ctx.beginPath();
     ctx.moveTo(cam.x, cam.y);
     ctx.arc(cam.x, cam.y, cam.range, startAngle, endAngle);
     ctx.closePath();
-    ctx.fillStyle = alarmActive
-      ? "rgba(239, 68, 68, 0.24)"
-      : "rgba(251, 191, 36, 0.12)";
+    ctx.fillStyle = coneGrad;
     ctx.fill();
 
     ctx.strokeStyle = alarmActive
@@ -895,6 +969,7 @@ function checkKeycardCollection() {
       card.collected = true;
       score += 250;
       playKeycardSFX();
+      spawnParticles(card.x, card.y, card.color, 18);
 
       if (card.id === "cyan") {
         const serverDoor = facility.doors.find((d) => d.label === "SERVER");
@@ -1058,16 +1133,18 @@ function gameLoop(time = 0) {
   const dt = Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
 
-  drawStealthBackground();
+  drawStealthBackground(time);
 
   if (gameState === "playing") {
     elapsedTime += dt;
     updatePlayer(dt);
     updateCameras(time);
     updatePatrols(dt);
+    updateParticles(dt);
     drawFacility(time);
     drawCameras();
     drawPatrols();
+    drawParticles();
     drawPlayer();
 
     if (alarmActive) {
