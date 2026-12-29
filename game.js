@@ -11,6 +11,12 @@ const levelSelectBtn = document.getElementById("levelSelectBtn");
 const instructionsBtn = document.getElementById("instructionsBtn");
 const backFromInstructionsBtn = document.getElementById("backFromInstructionsBtn");
 const backFromLevelsBtn = document.getElementById("backFromLevelsBtn");
+const levelCompletePanel = document.getElementById("levelCompletePanel");
+const completeTitle = document.getElementById("completeTitle");
+const completeStats = document.getElementById("completeStats");
+const nextLevelBtn = document.getElementById("nextLevelBtn");
+const replayLevelBtn = document.getElementById("replayLevelBtn");
+const completeMenuBtn = document.getElementById("completeMenuBtn");
 const levelButtons = document.querySelectorAll(".level-btn");
 
 const GRID_SIZE = 40;
@@ -151,6 +157,7 @@ function showScreen(screen) {
   mainMenu.classList.add("hidden");
   instructionsPanel.classList.add("hidden");
   levelSelectPanel.classList.add("hidden");
+  levelCompletePanel.classList.add("hidden");
   inGameMenuBtn.classList.add("hidden");
 
   if (screen === "menu") {
@@ -160,6 +167,9 @@ function showScreen(screen) {
     instructionsPanel.classList.remove("hidden");
   } else if (screen === "levels") {
     levelSelectPanel.classList.remove("hidden");
+  } else if (screen === "completed") {
+    levelCompletePanel.classList.remove("hidden");
+    gameState = "completed";
   } else if (screen === "playing") {
     inGameMenuBtn.classList.remove("hidden");
     gameState = "playing";
@@ -191,6 +201,9 @@ instructionsBtn.addEventListener("click", () => showScreen("instructions"));
 backFromInstructionsBtn.addEventListener("click", () => showScreen("menu"));
 backFromLevelsBtn.addEventListener("click", () => showScreen("menu"));
 inGameMenuBtn.addEventListener("click", () => showScreen("menu"));
+nextLevelBtn.addEventListener("click", () => startGame(Math.min(currentLevel + 1, 3)));
+replayLevelBtn.addEventListener("click", () => startGame(currentLevel));
+completeMenuBtn.addEventListener("click", () => showScreen("menu"));
 
 levelButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -417,6 +430,21 @@ function updatePlayer(dt) {
   checkHidingSpots();
   checkRestrictedZones();
   checkCameraDetection();
+  checkWinCondition();
+}
+
+function checkWinCondition() {
+  const allCollected = facility.keycards.every((card) => card.collected);
+  if (!allCollected) return;
+
+  if (circleIntersectsRect(player.x, player.y, player.radius, facility.exitZone)) {
+    const total = facility.keycards.length;
+    const status = alarmActive ? "Alarm Triggered" : "Undetected";
+    completeTitle.textContent = `LEVEL 0${currentLevel} COMPLETE`;
+    completeStats.textContent = `Keycards: ${total}/${total} • Status: ${status}`;
+    nextLevelBtn.classList.toggle("hidden", currentLevel >= 3);
+    showScreen("completed");
+  }
 }
 
 function checkHidingSpots() {
